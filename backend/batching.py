@@ -14,7 +14,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Generic, TypeVar
 
-from backend.deadlines import InferenceDeadlineExceeded, observe
+from backend.deadlines import InferenceDeadlineExceeded, observe, shield_wait
 
 Req = TypeVar("Req")
 Res = TypeVar("Res")
@@ -98,7 +98,7 @@ class MicroBatcher(Generic[Req, Res]):
             raise
         # Managed items transfer release ownership to the actual batch task.
         # Cancelling a waiter must never make still-running provider work free.
-        return await asyncio.shield(future) if on_finish is not None else await future
+        return await shield_wait(future) if on_finish is not None else await future
 
     def _finish(self, item: _PendingItem) -> None:
         if item.finished:
