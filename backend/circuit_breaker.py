@@ -126,10 +126,12 @@ class CircuitBreaker(Generic[T]):
                 self._state = CircuitState.OPEN
                 self._consecutive_successes = 0
                 self._last_state_change = time.monotonic()
-            elif self._state == CircuitState.CLOSED:
-                if self._consecutive_failures >= self.failure_threshold:
-                    self._state = CircuitState.OPEN
-                    self._last_state_change = time.monotonic()
+            elif (
+                self._state == CircuitState.CLOSED
+                and self._consecutive_failures >= self.failure_threshold
+            ):
+                self._state = CircuitState.OPEN
+                self._last_state_change = time.monotonic()
 
     def snapshot(self) -> dict:
         return {
