@@ -2,6 +2,7 @@ import asyncio
 
 import pytest
 
+from backend.admission import AdmissionBudget
 from backend.gateway import Gateway, NoProviderAvailable
 from backend.models import CompletionRequest
 from backend.providers.base import Provider
@@ -83,3 +84,69 @@ async def test_metrics_recorded():
     snap = gw.metrics.snapshot()
     assert snap["total_requests"] == 1
     assert snap["requests_by_provider"]["mock"] == 1
+
+
+async def test_complete_many_all_callers_cancel_before_failure_without_warning():
+    started = asyncio.Event()
+    release = asyncio.Event()
+    about_to_fail = asyncio.Event()
+    execution_count = 0
+    loop = asyncio.get_running_loop()
+    loop_errors = []
+    previous_exception_handler = loop.get_exception_handler()
+    loop.set_exception_handler(lambda _loop, context: loop_errors.append(context))
+
+    class ControlledFailingProvider(Provider):
+        name = "controlled-failing"
+
+        async def complete(self, messages, *, model, max_tokens, temperature):
+            nonlocal execution_count
+            execution_count += 1
+            started.set()
+            await release.wait()
+            about_to_fail.set()
+            raise RuntimeError("controlled provider outage")
+
+        async def health(self) -> bool:
+            return False
+
+    admission = AdmissionBudget(max_active=4, max_pending=16, max_requests=16)
+    gw = Gateway(
+        providers=[ControlledFailingProvider()],
+        admission=admission,
+        batch_window_ms=1.0,
+    )
+    req = CompletionRequest(prompt="shared batch prompt", model="mock-small", cache=True)
+
+    try:
+        batch_caller = asyncio.create_task(gw.complete_many([req, req]))
+        await asyncio.wait_for(started.wait(), timeout=1)
+        join_caller = asyncio.create_task(gw.complete_many([req]))
+        await asyncio.sleep(0)
+
+        batch_caller.cancel()
+        join_caller.cancel()
+        for caller in (batch_caller, join_caller):
+            with pytest.raises(asyncio.CancelledError):
+                await asyncio.wait_for(caller, timeout=1)
+
+        release.set()
+        await asyncio.wait_for(about_to_fail.wait(), timeout=1)
+
+        async def wait_for_cleanup() -> None:
+            while gw._singleflight.in_flight_count or admission.active or admission.requests:
+                await asyncio.sleep(0)
+
+        await asyncio.wait_for(wait_for_cleanup(), timeout=1)
+        await asyncio.sleep(0)
+        await asyncio.sleep(0)
+    finally:
+        release.set()
+        await gw.aclose()
+        loop.set_exception_handler(previous_exception_handler)
+
+    assert execution_count == 1
+    assert gw._singleflight.in_flight_count == 0
+    assert admission.active == 0
+    assert admission.requests == 0
+    assert loop_errors == []

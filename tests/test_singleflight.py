@@ -1,4 +1,5 @@
 import asyncio
+import gc
 
 import pytest
 
@@ -217,4 +218,193 @@ async def test_singleflight_work_finishes_after_all_callers_cancel_without_warni
 
     assert execution_count == 1
     assert sf.in_flight_count == 0
+    assert loop_errors == []
+
+
+async def test_singleflight_all_callers_cancel_before_success_without_warning():
+    sf: SingleFlight[str] = SingleFlight()
+    started = asyncio.Event()
+    release = asyncio.Event()
+    finished = asyncio.Event()
+    execution_count = 0
+    loop = asyncio.get_running_loop()
+    loop_errors = []
+    previous_exception_handler = loop.get_exception_handler()
+    loop.set_exception_handler(lambda _loop, context: loop_errors.append(context))
+
+    async def slow_work() -> str:
+        nonlocal execution_count
+        execution_count += 1
+        started.set()
+        await release.wait()
+        finished.set()
+        return "ok-after-cancel"
+
+    try:
+        initiator = asyncio.create_task(sf.execute("all-cancel-ok", slow_work))
+        await asyncio.wait_for(started.wait(), timeout=1)
+        joiner = asyncio.create_task(sf.execute("all-cancel-ok", slow_work))
+        await _wait_for_shared_calls(sf, 1)
+
+        initiator.cancel()
+        joiner.cancel()
+        for caller in (initiator, joiner):
+            with pytest.raises(asyncio.CancelledError):
+                await asyncio.wait_for(caller, timeout=1)
+
+        release.set()
+        await asyncio.wait_for(finished.wait(), timeout=1)
+
+        async def wait_for_cleanup() -> None:
+            while sf.in_flight_count:
+                await asyncio.sleep(0)
+
+        await asyncio.wait_for(wait_for_cleanup(), timeout=1)
+        await asyncio.sleep(0)
+    finally:
+        release.set()
+        loop.set_exception_handler(previous_exception_handler)
+
+    assert execution_count == 1
+    assert sf.in_flight_count == 0
+    assert loop_errors == []
+
+
+async def test_singleflight_all_callers_cancel_then_retry_succeeds():
+    sf: SingleFlight[str] = SingleFlight()
+    started = asyncio.Event()
+    release = asyncio.Event()
+    about_to_fail = asyncio.Event()
+    execution_count = 0
+    loop = asyncio.get_running_loop()
+    loop_errors = []
+    previous_exception_handler = loop.get_exception_handler()
+    loop.set_exception_handler(lambda _loop, context: loop_errors.append(context))
+
+    async def failing_work() -> str:
+        nonlocal execution_count
+        execution_count += 1
+        started.set()
+        await release.wait()
+        about_to_fail.set()
+        raise ValueError("transient failure")
+
+    try:
+        initiator = asyncio.create_task(sf.execute("retry-after-cancel", failing_work))
+        await asyncio.wait_for(started.wait(), timeout=1)
+        joiner = asyncio.create_task(sf.execute("retry-after-cancel", failing_work))
+        await _wait_for_shared_calls(sf, 1)
+
+        initiator.cancel()
+        joiner.cancel()
+        for caller in (initiator, joiner):
+            with pytest.raises(asyncio.CancelledError):
+                await asyncio.wait_for(caller, timeout=1)
+
+        release.set()
+        await asyncio.wait_for(about_to_fail.wait(), timeout=1)
+
+        async def wait_for_cleanup() -> None:
+            while sf.in_flight_count:
+                await asyncio.sleep(0)
+
+        await asyncio.wait_for(wait_for_cleanup(), timeout=1)
+        await asyncio.sleep(0)
+        await asyncio.sleep(0)
+
+        assert loop_errors == []
+        assert sf.in_flight_count == 0
+
+        async def retry_work() -> str:
+            nonlocal execution_count
+            execution_count += 1
+            return "recovered"
+
+        assert await asyncio.wait_for(sf.execute("retry-after-cancel", retry_work), timeout=1) == (
+            "recovered",
+            False,
+        )
+        await asyncio.sleep(0)
+    finally:
+        release.set()
+        loop.set_exception_handler(previous_exception_handler)
+
+    assert execution_count == 2
+    assert sf.in_flight_count == 0
+    assert loop_errors == []
+
+
+async def test_shield_wait_handles_done_and_cancelled_targets_without_warning():
+    from backend.deadlines import shield_wait
+
+    loop = asyncio.get_running_loop()
+    loop_errors = []
+    previous_exception_handler = loop.get_exception_handler()
+    loop.set_exception_handler(lambda _loop, context: loop_errors.append(context))
+
+    try:
+        done_ok = loop.create_future()
+        done_ok.set_result("done")
+        assert await shield_wait(done_ok) == "done"
+
+        done_err = loop.create_future()
+        done_err.set_exception(RuntimeError("boom"))
+        with pytest.raises(RuntimeError, match="boom"):
+            await shield_wait(done_err)
+
+        done_cancelled = loop.create_future()
+        done_cancelled.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await shield_wait(done_cancelled)
+
+        async def cancelled_worker() -> str:
+            await asyncio.sleep(10)
+            return "never"
+
+        worker = asyncio.create_task(cancelled_worker())
+        waiter = asyncio.create_task(shield_wait(worker))
+        await asyncio.sleep(0)
+        worker.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await asyncio.wait_for(waiter, timeout=1)
+        with pytest.raises(asyncio.CancelledError):
+            await worker
+        await asyncio.sleep(0)
+    finally:
+        loop.set_exception_handler(previous_exception_handler)
+
+    assert loop_errors == []
+
+
+async def test_shield_wait_same_tick_target_failure_and_caller_cancel_without_warning():
+    from backend.deadlines import observe, shield_wait
+
+    loop = asyncio.get_running_loop()
+    loop_errors = []
+    previous_exception_handler = loop.get_exception_handler()
+    loop.set_exception_handler(lambda _loop, context: loop_errors.append(context))
+
+    target: asyncio.Future[str] = loop.create_future()
+    target.add_done_callback(observe)
+
+    try:
+        waiter_task = asyncio.create_task(shield_wait(target))
+        await asyncio.sleep(0)
+
+        # Target fails first; caller cancels in the same loop turn before wakeup runs.
+        target.set_exception(ValueError("same-tick failure"))
+        loop.call_soon(waiter_task.cancel)
+
+        with pytest.raises(asyncio.CancelledError):
+            await asyncio.wait_for(waiter_task, timeout=1)
+
+        assert not target.cancelled()
+        assert target.done()
+
+        gc.collect()
+        await asyncio.sleep(0)
+        await asyncio.sleep(0)
+    finally:
+        loop.set_exception_handler(previous_exception_handler)
+
     assert loop_errors == []

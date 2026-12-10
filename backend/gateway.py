@@ -17,7 +17,13 @@ from backend.admission import AdmissionBudget, AdmittedStream
 from backend.batching import MicroBatcher
 from backend.cache import TTLLRUCache
 from backend.circuit_breaker import CircuitBreaker, CircuitOpenError
-from backend.deadlines import InferenceDeadlineExceeded, ShutdownIncomplete, observe, settled
+from backend.deadlines import (
+    InferenceDeadlineExceeded,
+    ShutdownIncomplete,
+    observe,
+    settled,
+    shield_wait,
+)
 from backend.metrics import MetricsRegistry
 from backend.models import CompletionRequest, CompletionResponse, Message
 from backend.providers.base import Provider
@@ -151,7 +157,7 @@ class Gateway:
                 try:
                     try:
                         async with asyncio.timeout_at(permit.deadline):
-                            await asyncio.shield(permit.ready)
+                            await shield_wait(permit.ready)
                     except TimeoutError:
                         raise InferenceDeadlineExceeded() from None
                     # The batcher now owns release, including on submit failure.
@@ -186,7 +192,7 @@ class Gateway:
                     self.cache.record_lookup(hit is not None)
             # Shield each flight: cancellation ends this waiter, not accepted
             # background work or its execution reservation.
-            results = iter(await asyncio.gather(*(asyncio.shield(task) for task, _ in prepared)))
+            results = iter(await asyncio.gather(*(shield_wait(task) for task, _ in prepared)))
             flags = iter(shared for _, shared in prepared)
             responses = []
             for req, hit in zip(requests, cached, strict=True):
@@ -348,7 +354,7 @@ class Gateway:
             if self._shutdown_task is None:
                 self._shutdown_task = asyncio.create_task(self._close_public())
                 self._shutdown_task.add_done_callback(observe)
-            await asyncio.shield(self._shutdown_task)
+            await shield_wait(self._shutdown_task)
         else:
             await self._batcher.aclose()
 

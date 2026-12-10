@@ -16,6 +16,8 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Generic, TypeVar
 
+from backend.deadlines import shield_wait
+
 T = TypeVar("T")
 
 
@@ -41,7 +43,7 @@ class SingleFlight(Generic[T]):
         shared an already-running flight.
         """
         [(task, shared)] = await self.prepare_many([(key, fn)])
-        return await asyncio.shield(task), shared
+        return await shield_wait(task), shared
 
     async def prepare_many(
         self,
