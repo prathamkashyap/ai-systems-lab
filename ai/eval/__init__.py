@@ -8,6 +8,8 @@ from ai.eval.rag_eval import (
     compute_context_recall,
     compute_faithfulness,
     compute_keyword_coverage,
+    load_rag_corpus,
+    load_rag_tasks,
 )
 
 __all__ = [
@@ -24,4 +26,6 @@ __all__ = [
     "compute_keyword_coverage",
     "exact_match",
     "keyword_coverage",
+    "load_rag_corpus",
+    "load_rag_tasks",
 ]
