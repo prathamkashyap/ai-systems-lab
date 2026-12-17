@@ -99,3 +99,117 @@ class EvalHarness:
             score = metric(output, task)
             results.append(TaskResult(task_id=task.id, prompt=task.prompt, output=output, score=score))
         return EvalReport(results=results)
+
+
+def _run_gateway_cli(
+    tasks_path: Path,
+    metric_name: str = "keyword",
+    model: str = "mock-small",
+    temperature: float = 0.0,
+    cache: bool = True,
+) -> dict:
+    import asyncio
+
+    from backend.gateway import Gateway
+    from backend.models import CompletionRequest
+    from backend.providers.mock_provider import MockProvider
+
+    metrics: dict[str, Metric] = {
+        "keyword": keyword_coverage,
+        "exact": exact_match,
+    }
+    metric_fn = metrics[metric_name]
+
+    harness = EvalHarness.from_jsonl(tasks_path)
+    gw = Gateway(providers=[MockProvider(base_latency_ms=1, jitter_ms=0)])
+
+    async def solver(prompt: str) -> str:
+        resp = await gw.complete(
+            CompletionRequest(
+                prompt=prompt,
+                model=model,
+                temperature=temperature,
+                cache=cache,
+            )
+        )
+        return resp.text
+
+    report = asyncio.run(harness.run(solver, metric=metric_fn))
+    data = report.to_dict()
+    data["metric"] = metric_name
+    data["model"] = model
+    data["tasks_path"] = str(tasks_path)
+    return data
+
+
+def main() -> None:
+    import argparse
+
+    parser = argparse.ArgumentParser(description="Run JSONL eval tasks through the Gateway (MockProvider).")
+    parser.add_argument(
+        "--tasks",
+        type=Path,
+        default=Path(__file__).resolve().parent / "tasks" / "qa_basic.jsonl",
+        help="Path to JSONL eval task file (default: ai/eval/tasks/qa_basic.jsonl).",
+    )
+    parser.add_argument(
+        "--metric",
+        choices=["keyword", "exact"],
+        default="keyword",
+        help="Scoring metric to apply (default: keyword).",
+    )
+    parser.add_argument(
+        "--model",
+        type=str,
+        default="mock-small",
+        help="Model name to pass to Gateway (default: mock-small).",
+    )
+    parser.add_argument(
+        "--temperature",
+        type=float,
+        default=0.0,
+        help="Sampling temperature (default: 0.0).",
+    )
+    parser.add_argument(
+        "--no-cache",
+        action="store_true",
+        help="Disable Gateway response caching during evaluation.",
+    )
+    parser.add_argument(
+        "--json",
+        type=str,
+        default=None,
+        help="Optional path to write JSON eval report (use '-' for stdout only).",
+    )
+    args = parser.parse_args()
+
+    payload = _run_gateway_cli(
+        tasks_path=args.tasks,
+        metric_name=args.metric,
+        model=args.model,
+        temperature=args.temperature,
+        cache=not args.no_cache,
+    )
+
+    if args.json == "-":
+        print(json.dumps(payload, indent=2))
+        return
+
+    print(
+        f"Eval harness: {payload['tasks_path']} | metric={payload['metric']} "
+        f"| model={payload['model']} | n={payload['n_tasks']} | mean_score={payload['mean_score']:.4f}"
+    )
+    print("task_id        | score")
+    print("----------------------")
+    for row in payload["results"]:
+        print(f"{row['task_id']:<14} | {row['score']:.4f}")
+
+    if args.json:
+        out_path = Path(args.json)
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+        print(f"\nWrote JSON eval report to {out_path}")
+
+
+if __name__ == "__main__":
+    main()
