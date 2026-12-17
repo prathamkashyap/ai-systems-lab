@@ -38,7 +38,7 @@ class VectorStore:
         self._metadata.extend(metadata)
 
     def search(self, query_vector: np.ndarray, top_k: int = 5) -> list[SearchResult]:
-        if not self._texts:
+        if not self._texts or top_k <= 0:
             return []
         scores = cosine_similarity(query_vector, self._vectors)
         top_k = min(top_k, len(self._texts))
