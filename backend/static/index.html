@@ -377,10 +377,19 @@
     checkHealth();
     setInterval(checkHealth, 15000);
 
+    function resetErrorTelemetry(label) {
+      document.getElementById('statProvider').innerText = '-';
+      document.getElementById('statLatency').innerText = '-';
+      document.getElementById('statCached').innerText = label;
+      document.getElementById('statTokens').innerText = '-';
+    }
+
     async function runCompletion() {
       const prompt = document.getElementById('promptInput').value;
       const model = document.getElementById('modelSelect').value;
-      const temp = parseFloat(document.getElementById('tempInput').value) || 0.7;
+      const rawTemp = document.getElementById('tempInput').value.trim();
+      const parsedTemp = Number(rawTemp);
+      const temp = rawTemp === '' || Number.isNaN(parsedTemp) ? 0.7 : parsedTemp;
       const cache = document.getElementById('cacheToggle').checked;
       const stream = document.getElementById('streamToggle').checked;
       const outBox = document.getElementById('completionOutput');
@@ -402,6 +411,7 @@
           if (!res.ok) {
             const errData = await res.json().catch(() => ({ error: res.statusText }));
             outBox.innerText = 'Error: ' + JSON.stringify(errData, null, 2);
+            resetErrorTelemetry(`ERR ${res.status}`);
             return;
           }
           outBox.innerText = '';
@@ -430,6 +440,7 @@
           document.getElementById('statTokens').innerText = '-';
         } catch (e) {
           outBox.innerText = 'Streaming error: ' + e.message;
+          resetErrorTelemetry('ERROR');
         } finally {
           btn.disabled = false;
         }
@@ -440,7 +451,7 @@
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(payload)
           });
-          const data = await res.json();
+          const data = await res.json().catch(() => ({ error: res.statusText }));
           if (res.ok) {
             outBox.innerText = data.text;
             document.getElementById('statProvider').innerText = data.provider;
@@ -449,9 +460,11 @@
             document.getElementById('statTokens').innerText = `${data.input_tokens} in / ${data.output_tokens} out`;
           } else {
             outBox.innerText = 'Error: ' + JSON.stringify(data, null, 2);
+            resetErrorTelemetry(`ERR ${res.status}`);
           }
         } catch (e) {
           outBox.innerText = 'Network error: ' + e.message;
+          resetErrorTelemetry('ERROR');
         } finally {
           btn.disabled = false;
         }
