@@ -67,8 +67,8 @@ ai-systems-lab/
 ├── data/                 # Hybrid chunking -> BM25 + Embed -> VectorStore -> RRF search pipeline
 ├── benchmarks/           # Latency/throughput harness + measured SingleFlight results
 ├── infrastructure/       # Dockerfile, docker-compose
-├── system-design/        # Architecture diagrams + ADRs (0001-0005)
-├── tests/                # 40-test pytest suite covering all components
+├── system-design/        # Architecture diagrams + ADRs (0001-0010)
+├── tests/                # 547-test pytest suite covering all components
 └── examples/             # Runnable quickstart demonstrating gateway & RAG
 ```
 
@@ -82,11 +82,15 @@ pip install -e ".[dev]"
 # 1. Run gateway and hybrid retrieval end to end (offline, zero API keys required)
 python -m examples.quickstart
 
-# 2. Run the test suite (40 unit and integration tests)
+# 2. Run the test suite (547 unit and integration tests)
 pytest -v
 
-# 3. Run the benchmark harness (demonstrates SingleFlight stampede elimination)
-python -m benchmarks.latency_bench
+# 3. Run the offline RAG evaluation comparison (vector, bm25, hybrid)
+python -m ai.eval
+
+# 4. Run the gateway latency and fault-injection benchmarks
+python -m benchmarks.latency_bench --runs 3
+python -m benchmarks.fault_bench
 
 # 4. Start the interactive server & playground
 uvicorn backend.main:app --reload
@@ -495,16 +499,17 @@ retrieval library is not governed by HTTP query constraints.
 ## Benchmark Summary
 
 > [!NOTE]
-> Below are observed illustrative measurements on Apple Silicon (M-series). Re-run locally to reproduce on your hardware: `python -m benchmarks.latency_bench`.
+> Measured with `python -m benchmarks.latency_bench --runs 3` on Python `3.14.6` / macOS (`arm64`) using `MockProvider(base_latency_ms=15, jitter_ms=5)`. Re-run locally to reproduce on your hardware.
 
-| Scenario | n | Wall Time (ms) | Throughput (req/s) | p50 (ms) | p95 (ms) | Dedup / Hit Rate |
-|---|---|---|---|---|---|---|
-| Baseline (unique prompts, no cache) | 200 | 297.7 | 671.9 | 282.5 | 296.4 | 0.0% |
-| **200 Concurrent Duplicate Prompts (SingleFlight)** | 200 | **45.5** | **4,397.1** | **41.3** | **41.8** | **99.5% (1 provider call)** |
-| Wide Batch Window (50ms) | 200 | 1166.5 | 171.5 | 1164.0 | 1164.3 | 0.0% (4 batches) |
-| Sequential Repeated Prompts | 200 | 37.9 | 5,277.9 | 0.03 | 0.05 | 99.5% |
+| Scenario | n | Provider calls | Batches | Wall Time (ms) | Throughput (req/s) | p50 (ms) | p95 (ms) |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Baseline (unique prompts, no cache) | 200 | 200 | 13 | 296.22 ± 1.60 | 675.19 ± 3.63 | 288.42 ± 0.93 | 293.16 ± 1.08 |
+| **200 Concurrent Duplicate Prompts (SingleFlight)** | 200 | **1** | **1** | **50.20 ± 3.55** | **3,997.51 ± 283.87** | **39.65 ± 2.89** | **43.46 ± 2.77** |
+| Wide Batch Window (50ms, seq) | 200 | 200 | 4 | 1,183.05 ± 13.35 | 169.07 ± 1.90 | 1,176.55 ± 14.27 | 1,179.34 ± 13.86 |
+| Wide Batch Window (50ms, `concurrency=8`) | 200 | 200 | 4 | **156.02 ± 2.42** | **1,282.13 ± 19.88** | **151.92 ± 1.50** | **152.35 ± 1.54** |
+| Sequential Repeated Prompts | 200 | **1** | 1 | 40.07 ± 6.68 | 5,078.87 ± 786.91 | 0.04 ± 0.02 | 0.07 ± 0.02 |
 
-See [`benchmarks/results/README.md`](benchmarks/results/README.md) for detailed architectural analysis.
+See [`benchmarks/results/README.md`](benchmarks/results/README.md) for detailed architectural analysis and `python -m benchmarks.fault_bench` resilience results.
 
 
 ## License

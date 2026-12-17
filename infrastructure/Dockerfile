@@ -8,6 +8,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 WORKDIR /app
 
 # Install dependencies first so this layer is cached across code changes.
+# Keep these version bounds aligned with pyproject.toml [project.dependencies].
 COPY pyproject.toml ./
 RUN pip install --no-cache-dir "fastapi>=0.115" "uvicorn[standard]>=0.30" \
     "httpx>=0.27" "pydantic>=2.8" "numpy>=1.26"

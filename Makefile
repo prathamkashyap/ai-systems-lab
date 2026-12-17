@@ -1,4 +1,4 @@
-.PHONY: install test lint fmt run bench quickstart docker-build docker-up clean
+.PHONY: install test lint fmt check run demo bench eval quickstart docker-build docker-up clean
 
 install:
 	pip install -e ".[dev]"
@@ -12,11 +12,22 @@ lint:
 fmt:
 	ruff check . --fix
 
+check: lint test
+
 run:
 	uvicorn backend.main:app --reload
 
+demo:
+	AI_SYSTEMS_LAB_MODE=public-demo uvicorn backend.main:app --host 0.0.0.0 --port 8000 --no-proxy-headers --timeout-graceful-shutdown 6
+
 bench:
 	python -m benchmarks.latency_bench
+
+fault-bench:
+	python -m benchmarks.fault_bench
+
+eval:
+	python -m ai.eval
 
 quickstart:
 	python -m examples.quickstart

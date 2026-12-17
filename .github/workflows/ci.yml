@@ -32,6 +32,12 @@ jobs:
       - name: Run tests
         run: pytest -v
 
+      - name: Smoke check (quickstart)
+        run: python -m examples.quickstart
+
+      - name: Smoke check (RAG evaluation)
+        run: python -m ai.eval
+
       - name: Run benchmark (smoke check, non-blocking)
         run: python -m benchmarks.latency_bench
         continue-on-error: true
