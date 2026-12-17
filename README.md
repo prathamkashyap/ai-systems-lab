@@ -19,7 +19,7 @@ Most AI systems repositories are either single disconnected notebooks or empty s
 - **Inference Gateway**: Transparently applies **TTL+LRU caching**, **SingleFlight in-flight request deduplication** (eliminating cache stampedes under concurrency), **micro-batching**, **circuit breaking**, and **provider failover**.
 - **Multi-Provider Ecosystem**: Uniform provider interface supporting **Anthropic Messages**, **OpenAI / OpenAI-compatible backends** (Ollama, vLLM, DeepSeek, Groq), and deterministic **MockProvider**.
 - **Token Streaming**: Full async generator token streaming via Server-Sent Events (`/v1/completions/stream`).
-- **Hybrid Retrieval Pipeline**: Chunks documents, indexes dense hashed TF-IDF vectors alongside a sparse **BM25 lexical index**, and fuses results via **Reciprocal Rank Fusion (RRF)**.
+- **Hybrid Retrieval Pipeline**: Chunks documents, indexes dense hashed TF-IDF vectors (with an optional stdlib `OpenAICompatibleEmbedder` adapter in `data/embeddings.py`) alongside a sparse **BM25 lexical index**, and fuses results via **Reciprocal Rank Fusion (RRF)**.
 - **RAG Evaluation Suite**: Pluggable metrics for Context Precision (MRR), Context Recall, Keyword Coverage, and lexical Faithfulness/Groundedness.
 - **Interactive Playground UI**: Zero-dependency web UI to test completions, stream tokens, run stress benchmarks, and inspect RAG retrievals.
 - **Observability**: Real-time latency percentiles (p50, p95, p99), cache hit rates, deduplication rates, and a standard **Prometheus scrape endpoint** (`/metrics/prometheus`).
@@ -68,7 +68,7 @@ ai-systems-lab/
 ├── benchmarks/           # Latency/throughput harness + measured SingleFlight results
 ├── infrastructure/       # Dockerfile, docker-compose
 ├── system-design/        # Architecture diagrams + ADRs (0001-0010)
-├── tests/                # 547-test pytest suite covering all components
+├── tests/                # 556-test pytest suite covering all components
 └── examples/             # Runnable quickstart demonstrating gateway & RAG
 ```
 
@@ -82,14 +82,16 @@ pip install -e ".[dev]"
 # 1. Run gateway and hybrid retrieval end to end (offline, zero API keys required)
 python -m examples.quickstart
 
-# 2. Run the test suite (547 unit and integration tests)
+# 2. Run the test suite (556 unit and integration tests)
 pytest -v
 
-# 3. Run the offline RAG evaluation comparison (vector, bm25, hybrid)
+# 3. Run the offline RAG evaluation comparison and Gateway task harness
 python -m ai.eval
+python -m ai.eval.harness
 
-# 4. Run the gateway latency and fault-injection benchmarks
-python -m benchmarks.latency_bench --runs 3
+# 4. Run the gateway latency sweep and fault-injection benchmarks
+python -m benchmarks.latency_bench --runs 3 --concurrency 1,8
+python -m benchmarks.latency_bench --n 200 --window-ms 50 --json results.json
 python -m benchmarks.fault_bench
 
 # 4. Start the interactive server & playground
