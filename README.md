@@ -3,7 +3,7 @@
 [![CI](https://github.com/prathamkashyap/ai-systems-lab/actions/workflows/ci.yml/badge.svg)](https://github.com/prathamkashyap/ai-systems-lab/actions/workflows/ci.yml)
 ![Python](https://img.shields.io/badge/python-3.11%2B-blue)
 ![License](https://img.shields.io/badge/license-MIT-green)
-[[https://img.shields.io/badge/demo-Render%20(mock--only]-0ea5e9)](https://ai-systems-lab-bwkf.onrender.com)
+[![Live Demo](https://img.shields.io/badge/demo-Render%20%28mock--only%29-0ea5e9)](https://ai-systems-lab-bwkf.onrender.com)
 
 **Live demo (mock-only, zero API keys):** [ai-systems-lab-bwkf.onrender.com](https://ai-systems-lab-bwkf.onrender.com) *(free tier sleeps when idle; first wake takes ~50s).*
 
