@@ -90,7 +90,7 @@ class RetrievalPipeline:
         top_k: int = 5,
         mode: Literal["vector", "bm25", "hybrid"] = "vector",
     ) -> list[SearchResult]:
-        if not self._chunks:
+        if not self._chunks or top_k <= 0:
             return []
 
         if mode == "bm25":

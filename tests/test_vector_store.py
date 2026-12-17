@@ -180,3 +180,13 @@ def test_retrieval_pipeline_failed_incremental_ingest_preserves_corpus(monkeypat
             r.metadata.get("source_id") == "doc1"
             for r in pipeline.query("Kubernetes containers", top_k=2, mode=mode)
         )
+
+
+@pytest.mark.parametrize("top_k", [0, -1, -5])
+def test_nonpositive_top_k_returns_empty(top_k):
+    pipeline = RetrievalPipeline(dim=64, chunk_size=50)
+    pipeline.ingest([Document(id="doc1", text="Vector databases store embeddings.")])
+    query_vec = pipeline.embedder.embed(["embeddings"])[0]
+    assert pipeline.store.search(query_vec, top_k=top_k) == []
+    for mode in ("vector", "bm25", "hybrid"):
+        assert pipeline.query("embeddings", top_k=top_k, mode=mode) == []
