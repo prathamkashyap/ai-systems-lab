@@ -4,6 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>AI Systems Lab — Inference Gateway & RAG Explorer</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%233b82f6'/%3E%3Cpath d='M9 22L16 9l7 13h-3l-4-7.5L12 22z' fill='white'/%3E%3C/svg%3E">
   <style>
     :root {
       --bg: #090d16;
@@ -38,6 +39,8 @@
       margin-bottom: 24px;
       border-bottom: 1px solid var(--card-border);
       padding-bottom: 16px;
+      gap: 12px;
+      flex-wrap: wrap;
     }
     .title-group h1 {
       font-size: 1.5rem;
@@ -48,10 +51,17 @@
       color: var(--text-muted);
       font-size: 0.875rem;
     }
+    .status-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
     .nav-tabs {
       display: flex;
       gap: 8px;
       margin-bottom: 20px;
+      flex-wrap: wrap;
     }
     .tab-btn {
       background: #1e293b;
@@ -124,6 +134,7 @@
       display: flex;
       gap: 12px;
       align-items: center;
+      flex-wrap: wrap;
     }
     .checkbox-label {
       display: flex;
@@ -133,6 +144,15 @@
       cursor: pointer;
       text-transform: none;
       color: var(--text);
+    }
+    .checkbox-label.disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+    .hint-text {
+      color: var(--text-muted);
+      font-size: 0.78rem;
+      margin-top: 6px;
     }
 
     .btn {
@@ -157,7 +177,7 @@
       font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
       font-size: 0.85rem;
       min-height: 160px;
-      max-height: 400px;
+      max-height: 460px;
       overflow-y: auto;
       white-space: pre-wrap;
       word-break: break-word;
@@ -175,7 +195,7 @@
 
     .stats-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+      grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 12px;
       margin-top: 14px;
     }
@@ -197,14 +217,17 @@
         <h1>AI Systems Lab</h1>
         <p>Inference Gateway, Request Deduplication, Circuit Breakers & Hybrid RAG</p>
       </div>
-      <div id="healthBadge" class="badge badge-info">Checking Status...</div>
+      <div class="status-group">
+        <div id="modeBadge" class="badge badge-info" style="display:none;">Mock-Only Mode</div>
+        <div id="healthBadge" class="badge badge-info">Checking Status...</div>
+      </div>
     </header>
 
     <div class="nav-tabs">
-      <button class="tab-btn active" onclick="switchTab('gateway')">Inference Gateway</button>
-      <button class="tab-btn" onclick="switchTab('rag')">Hybrid RAG Pipeline</button>
-      <button class="tab-btn" onclick="switchTab('bench')">Live Stress Bench</button>
-      <button class="tab-btn" onclick="switchTab('metrics')">Metrics & Observability</button>
+      <button class="tab-btn active" onclick="switchTab(event, 'gateway')">Inference Gateway</button>
+      <button class="tab-btn" onclick="switchTab(event, 'rag')">Hybrid RAG Pipeline</button>
+      <button class="tab-btn" onclick="switchTab(event, 'bench')">Live Stress Bench</button>
+      <button class="tab-btn" onclick="switchTab(event, 'metrics')">Metrics & Observability</button>
     </div>
 
     <!-- TAB 1: GATEWAY -->
@@ -230,9 +253,12 @@
               <input type="text" id="tempInput" value="0.7">
             </div>
           </div>
-          <div class="form-group row-inline">
-            <label class="checkbox-label"><input type="checkbox" id="cacheToggle" checked> Enable Cache</label>
-            <label class="checkbox-label"><input type="checkbox" id="streamToggle"> Stream Tokens (SSE)</label>
+          <div class="form-group">
+            <div class="row-inline">
+              <label id="cacheToggleLabel" class="checkbox-label"><input type="checkbox" id="cacheToggle" checked> Enable Cache</label>
+              <label class="checkbox-label"><input type="checkbox" id="streamToggle" onchange="syncStreamCacheState()"> Stream Tokens (SSE)</label>
+            </div>
+            <div id="streamHint" class="hint-text" style="display:none;">Streaming bypasses the response cache and SingleFlight deduplication.</div>
           </div>
           <button id="sendBtn" class="btn" onclick="runCompletion()">Execute Completion</button>
         </div>
@@ -281,7 +307,8 @@
       <div class="card">
         <h2>Live Concurrent Stampede Benchmark (50 Requests)</h2>
         <p style="color:var(--text-muted); font-size:0.85rem; margin-bottom:14px;">
-          Fires 50 simultaneous identical requests to test in-flight deduplication (SingleFlight).
+          Fires 50 concurrent identical requests to test in-flight deduplication (SingleFlight) and cache reuse.
+          Note: browsers limit parallel connections per origin, so later waves often hit the freshly populated cache.
         </p>
         <button class="btn" id="benchBtn" onclick="runStressBench()">Run 50-Request Stampede Test</button>
         <div id="benchOutput" class="output-box" style="margin-top:14px;">Click above to run live stress test...</div>
@@ -291,20 +318,43 @@
     <!-- TAB 4: METRICS -->
     <div id="tab-metrics" class="tab-content">
       <div class="card">
-        <h2>Gateway Metrics & Prometheus Export</h2>
-        <button class="btn" onclick="refreshMetrics()" style="margin-bottom:12px;">Refresh Metrics</button>
-        <div id="metricsOutput" class="output-box">Loading metrics...</div>
+        <div class="row-inline" style="justify-content: space-between; margin-bottom: 14px;">
+          <h2 style="margin-bottom: 0;">Gateway Metrics & Prometheus Export</h2>
+          <button class="btn" onclick="refreshMetrics()">Refresh Metrics</button>
+        </div>
+        <div class="grid-2">
+          <div>
+            <label>JSON Telemetry Snapshot</label>
+            <div id="metricsJsonOutput" class="output-box">Loading metrics...</div>
+          </div>
+          <div>
+            <label>Prometheus Exporter Output</label>
+            <div id="metricsPromOutput" class="output-box">Loading metrics...</div>
+          </div>
+        </div>
       </div>
     </div>
   </div>
 
   <script>
-    function switchTab(tabId) {
+    let isMockOnly = false;
+
+    function switchTab(ev, tabId) {
       document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
       document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
-      event.target.classList.add('active');
+      ev.currentTarget.classList.add('active');
       document.getElementById('tab-' + tabId).classList.add('active');
       if (tabId === 'metrics') refreshMetrics();
+    }
+
+    function syncStreamCacheState() {
+      const streaming = document.getElementById('streamToggle').checked;
+      const cacheEl = document.getElementById('cacheToggle');
+      const cacheLabel = document.getElementById('cacheToggleLabel');
+      const hint = document.getElementById('streamHint');
+      cacheEl.disabled = streaming;
+      cacheLabel.classList.toggle('disabled', streaming);
+      hint.style.display = streaming ? 'block' : 'none';
     }
 
     async function checkHealth() {
@@ -314,6 +364,11 @@
         const badge = document.getElementById('healthBadge');
         badge.innerText = `Status: ${data.status.toUpperCase()} (Uptime: ${Math.round(data.uptime_s)}s)`;
         badge.className = data.status === 'ok' ? 'badge badge-success' : 'badge badge-warning';
+
+        const providers = data.providers ? Object.keys(data.providers) : [];
+        isMockOnly = providers.length === 1 && providers[0] === 'mock';
+        const modeBadge = document.getElementById('modeBadge');
+        modeBadge.style.display = isMockOnly ? 'inline-block' : 'none';
       } catch (e) {
         document.getElementById('healthBadge').innerText = 'Gateway Offline';
         document.getElementById('healthBadge').className = 'badge badge-warning';
@@ -334,15 +389,21 @@
       btn.disabled = true;
       outBox.innerText = 'Requesting inference...';
 
-      const payload = { prompt, model, temperature: temp, cache, stream };
+      const payload = { prompt, model, temperature: temp, cache: stream ? false : cache, stream };
 
       if (stream) {
+        const start = performance.now();
         try {
           const res = await fetch('/v1/completions/stream', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(payload)
           });
+          if (!res.ok) {
+            const errData = await res.json().catch(() => ({ error: res.statusText }));
+            outBox.innerText = 'Error: ' + JSON.stringify(errData, null, 2);
+            return;
+          }
           outBox.innerText = '';
           const reader = res.body.getReader();
           const decoder = new TextDecoder();
@@ -358,20 +419,21 @@
                   try {
                     const parsed = JSON.parse(chunk);
                     outBox.innerText += parsed.text;
-                  } catch(e) { outBox.innerText += chunk; }
+                  } catch (e) { outBox.innerText += chunk; }
                 }
               }
             }
           }
-          document.getElementById('statCached').innerText = 'STREAM';
-          document.getElementById('statProvider').innerText = model.split('-')[0];
+          document.getElementById('statCached').innerText = 'BYPASS';
+          document.getElementById('statLatency').innerText = `${Math.round(performance.now() - start)}ms`;
+          document.getElementById('statProvider').innerText = isMockOnly ? 'mock' : 'stream';
+          document.getElementById('statTokens').innerText = '-';
         } catch (e) {
           outBox.innerText = 'Streaming error: ' + e.message;
         } finally {
           btn.disabled = false;
         }
       } else {
-        const start = performance.now();
         try {
           const res = await fetch('/v1/completions', {
             method: 'POST',
@@ -379,7 +441,6 @@
             body: JSON.stringify(payload)
           });
           const data = await res.json();
-          const lat = Math.round(performance.now() - start);
           if (res.ok) {
             outBox.innerText = data.text;
             document.getElementById('statProvider').innerText = data.provider;
@@ -405,7 +466,7 @@
       try {
         const res = await fetch(`/v1/rag/search?query=${encodeURIComponent(query)}&mode=${mode}`);
         if (!res.ok) {
-          out.innerText = `Search response: ${res.statusText}`;
+          out.innerText = `Search response: ${res.status} ${res.statusText}`;
           return;
         }
         const data = await res.json();
@@ -423,42 +484,53 @@
       const prompt = "stampede-benchmark-shared-" + Date.now();
       const start = performance.now();
 
-      const promises = Array.from({ length: 50 }, (_, i) => 
+      const promises = Array.from({ length: 50 }, () =>
         fetch('/v1/completions', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ prompt, model: 'mock-small', cache: true })
-        }).then(r => r.json())
+        }).then(async r => ({ ok: r.ok, status: r.status, body: await r.json().catch(() => ({})) }))
       );
 
       const results = await Promise.all(promises);
       const totalWall = Math.round(performance.now() - start);
-      const dedupCount = results.filter(r => r.cached || r.deduplicated).length;
+      const okResults = results.filter(r => r.ok).map(r => r.body);
+      const failedCount = results.length - okResults.length;
+      const rateLimitedCount = results.filter(r => r.status === 429).length;
+      const inFlightDedup = okResults.filter(r => r.deduplicated === true).length;
+      const cacheHits = okResults.filter(r => r.cached === true && r.deduplicated !== true).length;
+      const providerCalls = okResults.filter(r => r.cached === false && r.deduplicated === false).length;
+      const reused = inFlightDedup + cacheHits;
 
-      out.innerText = [
+      const lines = [
         `=== 50 Concurrent Requests Results ===`,
         `Wall Time: ${totalWall}ms`,
-        `Throughput: ${Math.round(50 / (totalWall / 1000))} req/s`,
-        `Cache/Deduplicated Responses: ${dedupCount} / 50 (${(dedupCount / 50 * 100).toFixed(1)}%)`,
-        `Unique backend provider executions: 1`,
-        `SingleFlight stampede protection: VERIFIED ACTIVE`
-      ].join('\n');
+        `Throughput: ${Math.round(okResults.length / Math.max(totalWall / 1000, 0.001))} req/s`,
+        `Succeeded: ${okResults.length} / 50 | Failed: ${failedCount}${rateLimitedCount ? ` (${rateLimitedCount} rate-limited 429)` : ''}`,
+        `In-Flight Deduplicated (SingleFlight): ${inFlightDedup}`,
+        `Sequential Cache Hits: ${cacheHits}`,
+        `Total Reused: ${reused} / ${okResults.length || 50} (${okResults.length ? (reused / okResults.length * 100).toFixed(1) : '0.0'}%)`,
+        `Measured Provider Executions: ${providerCalls}`
+      ];
+      out.innerText = lines.join('\n');
       btn.disabled = false;
     }
 
     async function refreshMetrics() {
-      const out = document.getElementById('metricsOutput');
-      out.innerText = 'Fetching metrics...';
+      const jsonOut = document.getElementById('metricsJsonOutput');
+      const promOut = document.getElementById('metricsPromOutput');
+      jsonOut.innerText = 'Fetching metrics...';
+      promOut.innerText = 'Fetching metrics...';
       try {
         const [jsonRes, promRes] = await Promise.all([fetch('/metrics'), fetch('/metrics/prometheus')]);
         const jsonData = await jsonRes.json();
         const promData = await promRes.text();
-        out.innerText = "=== JSON Telemetry Snapshot ===\n" + 
-          JSON.stringify(jsonData, null, 2) + 
-          "\n\n=== Prometheus Exporter Output ===\n" + 
-          promData;
+        jsonOut.innerText = JSON.stringify(jsonData, null, 2);
+        promOut.innerText = promData;
       } catch (e) {
-        out.innerText = 'Failed to load metrics: ' + e.message;
+        const msg = 'Failed to load metrics: ' + e.message;
+        jsonOut.innerText = msg;
+        promOut.innerText = msg;
       }
     }
   </script>
