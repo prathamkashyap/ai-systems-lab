@@ -126,11 +126,12 @@ Mode is read when `backend.main` is imported; restart the server to change it.
 This setting controls the HTTP application's provider construction; independently
 constructed `Gateway` instances remain configured by their caller.
 
-For a future Render deployment, supply `AI_SYSTEMS_LAB_MODE=public-demo` as a
-service environment variable before startup. The Docker image accepts this
-variable at runtime. Keep real provider credentials out of public deployments.
-This mode enforces mock-only inference, admission budgets, inference deadlines,
-and the HTTP body and request-frequency policies below. Deployment remains separate work.
+For a Render deployment, use [`render.yaml`](render.yaml) and follow
+[`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md). The Docker image accepts
+`AI_SYSTEMS_LAB_MODE=public-demo` at runtime. Keep real provider credentials
+out of public deployments. This mode enforces mock-only inference, admission
+budgets, inference deadlines, and the HTTP body and request-frequency policies
+below.
 
 ### Public-demo HTTP ingress
 

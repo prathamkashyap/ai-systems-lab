@@ -1,0 +1,46 @@
+services:
+  - type: web
+    name: ai-systems-lab
+    runtime: docker
+    dockerfilePath: ./infrastructure/Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    envVars:
+      - key: AI_SYSTEMS_LAB_MODE
+        value: public-demo
+      - key: UVICORN_PROXY_HEADERS
+        value: "false"
+      - key: UVICORN_TIMEOUT_GRACEFUL_SHUTDOWN
+        value: "6"
+      - key: AI_SYSTEMS_LAB_MAX_ACTIVE
+        value: "4"
+      - key: AI_SYSTEMS_LAB_MAX_PENDING
+        value: "16"
+      - key: AI_SYSTEMS_LAB_MAX_REQUESTS
+        value: "64"
+      - key: AI_SYSTEMS_LAB_MAX_BODY_BYTES
+        value: "262144"
+      - key: AI_SYSTEMS_LAB_MAX_BODY_READERS
+        value: "8"
+      - key: AI_SYSTEMS_LAB_BODY_TIMEOUT_S
+        value: "5"
+      - key: AI_SYSTEMS_LAB_RATE_BURST
+        value: "60"
+      - key: AI_SYSTEMS_LAB_RATE_REFILL_PER_S
+        value: "2"
+      - key: AI_SYSTEMS_LAB_RATE_MAX_CLIENTS
+        value: "1024"
+      - key: AI_SYSTEMS_LAB_WORK_TIMEOUT_S
+        value: "10"
+      - key: AI_SYSTEMS_LAB_STREAM_TIMEOUT_S
+        value: "15"
+      - key: AI_SYSTEMS_LAB_SHUTDOWN_GRACE_S
+        value: "5"
+      - key: AI_SYSTEMS_LAB_CANCEL_GRACE_S
+        value: "1"
+      - key: ANTHROPIC_API_KEY
+        value: ""
+      - key: OPENAI_API_KEY
+        value: ""
+      - key: OPENAI_BASE_URL
+        value: ""
