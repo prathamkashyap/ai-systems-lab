@@ -1,9 +1,10 @@
 # Current State Baseline
 
 Measurement performed **2026-12-17** on branch `fix/stream-circuit-breaker`
-(base commit `5272d8a`, with uncommitted stream circuit-breaker, retrieval,
-evaluation, bounded batch concurrency, fault-injection benchmark, UI polish,
-CI, and documentation updates — no commits created yet).
+(base commit `5272d8a`, with stream circuit-breaker, retrieval, evaluation,
+bounded batch concurrency, fault-injection benchmark, UI polish, CI, deployment
+docs, benchmark sweep/JSON flags, eval harness CLI, and optional
+`OpenAICompatibleEmbedder` commits applied locally).
 
 ## Environment
 
@@ -12,8 +13,7 @@ CI, and documentation updates — no commits created yet).
 | Python | `3.14.6` (`.venv/bin/python`) |
 | OS / Arch | `Darwin 27.2.0` (`arm64`) |
 | Lint | `.venv/bin/ruff check .` → `All checks passed!` |
-| Tests | `.venv/bin/pytest -q` → `547 passed in 7.48s` |
-| Markdown links | 31 relative links checked across 17 `.md` files → all valid |
+| Tests | `.venv/bin/pytest -q` → `556 passed in 7.33s` |
 | CI workflow | `.github/workflows/ci.yml` YAML valid; includes `quickstart` and `ai.eval` smoke checks |
 
 CI matrix (`.github/workflows/ci.yml`) targets Python `3.11` and `3.12`; local
@@ -24,12 +24,12 @@ checks on Python `3.14.6` do not replace those CI environments.
 | Command | Status | Observed result |
 |---|---|---|
 | `.venv/bin/ruff check .` | passed | `All checks passed!` |
-| `.venv/bin/pytest -q` | passed | `547 passed in 7.48s` (0 failed, 0 skipped) |
+| `.venv/bin/pytest -q` | passed | `556 passed in 7.33s` (0 failed, 0 skipped) |
 | `.venv/bin/python -m examples.quickstart` | passed | Mock completion (`10.3ms`), sequential cache hit (`0.03ms`), `4/5` concurrent deduplicated (provider called once), 2 chunks indexed, hybrid RAG score `0.0328`. |
-| `.venv/bin/python -m ai.eval` | passed | Zero warnings; 14-doc / 12-query categorized fixture (`top_k=2`): `vector` MRR `0.9583` / recall `0.9583` / kw `0.8889`, `bm25` MRR `1.0000` / recall `1.0000` / kw `0.9722`, `hybrid` MRR `1.0000` / recall `0.9583` / kw `0.9722`. |
-| `.venv/bin/python -m benchmarks.fault_bench` | passed | Circuit-breaker fast-fail `28.17ms → 7.01ms` (`3` failing calls); `HALF_OPEN` probe exclusivity `1/16` (`15` fast-failed, closed); SingleFlight cancellation isolation `10/20` cancelled, `10` survivors succeeded (`1` execution). |
-| `.venv/bin/python -m benchmarks.latency_bench --runs 3` | passed | 3-run summary below; `batch_concurrency=8` cut 50ms wide-window wall time from `1,183.05ms` to `156.02ms` (~7.6× faster). |
-| Markdown relative link check | passed | 31 relative links across 17 markdown files; 0 broken links. |
+| `.venv/bin/python -m ai.eval` | passed | 14-doc / 12-query categorized fixture (`top_k=2`): `vector` MRR `0.9583` / recall `0.9583` / kw `0.8889`, `bm25` MRR `1.0000` / recall `1.0000` / kw `0.9722`, `hybrid` MRR `1.0000` / recall `0.9583` / kw `0.9722`. |
+| `.venv/bin/python -m ai.eval.harness` | passed | Offline Gateway + `MockProvider` CLI on `qa_basic.jsonl` (`n=5`, `metric=keyword`, `mean_score=0.2000`, `python-typed` `1.0000`). |
+| `.venv/bin/python -m benchmarks.fault_bench` | passed | Circuit-breaker fast-fail `28.18ms → 6.98ms` (`3` failing calls); `HALF_OPEN` probe exclusivity `1/16` (`15` fast-failed, closed); SingleFlight cancellation isolation `10/20` cancelled, `10` survivors succeeded (`1` execution). |
+| `.venv/bin/python -m benchmarks.latency_bench --runs 3` | passed | 3-run summary below; `batch_concurrency=8` cut 50ms wide-window wall time from `1,183.05ms` to `156.02ms` (~7.6× faster). Also supports `--n`, `--window-ms`, `--concurrency`, and `--json`. |
 
 ## Multi-Run Benchmark Summary (3 Runs)
 
