@@ -65,3 +65,34 @@ def test_rag_evaluator_summary():
     assert summary.mean_context_recall == 1.0
     assert summary.mean_keyword_coverage == 1.0
     assert summary.mean_faithfulness > 0.5
+
+
+def test_default_rag_fixtures_integrity_and_eval():
+    from ai.eval import load_rag_corpus, load_rag_tasks
+    from data.pipeline import Document, RetrievalPipeline
+
+    corpus = load_rag_corpus()
+    tasks = load_rag_tasks()
+    corpus_ids = {row["id"] for row in corpus}
+
+    assert len(corpus) >= 10
+    assert len(tasks) >= 10
+    assert len(corpus_ids) == len(corpus)
+    for task in tasks:
+        assert task.relevant_source_ids
+        assert set(task.relevant_source_ids).issubset(corpus_ids), task.id
+
+    pipeline = RetrievalPipeline(dim=256, chunk_size=80)
+    pipeline.ingest([Document(id=r["id"], text=r["text"]) for r in corpus])
+    evaluator = RAGEvaluator(tasks)
+    for mode in ("vector", "bm25", "hybrid"):
+        results = []
+        for task in tasks:
+            hits = pipeline.query(task.question, top_k=2, mode=mode)
+            ids = [h.metadata.get("source_id", "") for h in hits]
+            contexts = [h.text for h in hits]
+            results.append(evaluator.evaluate_result(task, ids, contexts, " ".join(contexts[:1])))
+        summary = evaluator.evaluate_all(results)
+        assert summary.n_tasks == len(tasks)
+        assert summary.mean_context_recall > 0.8
+        assert summary.mean_context_precision > 0.8

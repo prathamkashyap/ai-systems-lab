@@ -10,9 +10,16 @@ Provides standardized evaluation metrics for retrieval and generation quality:
 
 from __future__ import annotations
 
+import json
+from collections import defaultdict
 from dataclasses import dataclass, field
+from pathlib import Path
 
 from data.embeddings import tokenize
+
+_TASKS_DIR = Path(__file__).parent / "tasks"
+DEFAULT_CORPUS_PATH = _TASKS_DIR / "rag_corpus.jsonl"
+DEFAULT_EVAL_PATH = _TASKS_DIR / "rag_eval.jsonl"
 
 
 @dataclass
@@ -22,6 +29,7 @@ class RAGTask:
     ground_truth: str = ""
     relevant_source_ids: list[str] = field(default_factory=list)
     keywords: list[str] = field(default_factory=list)
+    category: str = ""
 
 
 @dataclass
@@ -56,6 +64,40 @@ class RAGEvalSummary:
             "mean_faithfulness": round(self.mean_faithfulness, 4),
             "results": [r.__dict__ for r in self.results],
         }
+
+
+def load_rag_corpus(path: str | Path = DEFAULT_CORPUS_PATH) -> list[dict]:
+    """Load corpus rows ({id, text, metadata?}) from a JSONL file."""
+    rows = []
+    with open(path, encoding="utf-8") as fh:
+        for line in fh:
+            line = line.strip()
+            if not line:
+                continue
+            rows.append(json.loads(line))
+    return rows
+
+
+def load_rag_tasks(path: str | Path = DEFAULT_EVAL_PATH) -> list[RAGTask]:
+    """Load RAGTask definitions from a JSONL file."""
+    tasks = []
+    with open(path, encoding="utf-8") as fh:
+        for line in fh:
+            line = line.strip()
+            if not line:
+                continue
+            row = json.loads(line)
+            tasks.append(
+                RAGTask(
+                    id=row["id"],
+                    question=row["question"],
+                    ground_truth=row.get("ground_truth", ""),
+                    relevant_source_ids=row.get("relevant_source_ids", []),
+                    keywords=row.get("keywords", []),
+                    category=row.get("category", ""),
+                )
+            )
+    return tasks
 
 
 def compute_context_precision(retrieved_ids: list[str], relevant_ids: list[str]) -> float:
@@ -161,3 +203,57 @@ class RAGEvaluator:
             mean_faithfulness=sum(r.faithfulness for r in results) / len(results),
             results=results,
         )
+
+
+def _run_cli_demo(top_k: int = 2) -> None:
+    """Run an offline RAG evaluation comparison across vector, bm25, and hybrid modes."""
+    from data.pipeline import Document, RetrievalPipeline
+
+    corpus_rows = load_rag_corpus()
+    tasks = load_rag_tasks()
+    documents = [
+        Document(id=row["id"], text=row["text"], metadata=row.get("metadata", {}))
+        for row in corpus_rows
+    ]
+
+    pipeline = RetrievalPipeline(dim=256, chunk_size=80)
+    pipeline.ingest(documents)
+    evaluator = RAGEvaluator(tasks)
+
+    print(f"RAG evaluation: {len(documents)} docs, {len(tasks)} queries, top_k={top_k}")
+    print("mode   | n  | precision@MRR | recall | keyword_cov | faithfulness")
+    print("-" * 65)
+
+    per_mode_category: dict[str, dict[str, list[RAGResult]]] = {}
+    for mode in ("vector", "bm25", "hybrid"):
+        results: list[RAGResult] = []
+        by_cat: dict[str, list[RAGResult]] = defaultdict(list)
+        for task in tasks:
+            hits = pipeline.query(task.question, top_k=top_k, mode=mode)
+            ids = [h.metadata.get("source_id", "") for h in hits]
+            contexts = [h.text for h in hits]
+            answer = " ".join(contexts[:1])
+            res = evaluator.evaluate_result(task, ids, contexts, answer)
+            results.append(res)
+            by_cat[task.category or "general"].append(res)
+        per_mode_category[mode] = by_cat
+        summary = evaluator.evaluate_all(results)
+        print(
+            f"{mode:<6} | {summary.n_tasks:<2} | "
+            f"{summary.mean_context_precision:<13.4f} | "
+            f"{summary.mean_context_recall:<6.4f} | "
+            f"{summary.mean_keyword_coverage:<11.4f} | "
+            f"{summary.mean_faithfulness:.4f}"
+        )
+
+    categories = sorted({t.category or "general" for t in tasks})
+    print(f"\nPer-category recall (top_k={top_k}):")
+    print("category      | vector | bm25   | hybrid")
+    print("-" * 42)
+    for cat in categories:
+        vals = []
+        for mode in ("vector", "bm25", "hybrid"):
+            cat_results = per_mode_category[mode][cat]
+            mean_rec = sum(r.context_recall for r in cat_results) / len(cat_results)
+            vals.append(f"{mean_rec:.4f}")
+        print(f"{cat:<13} | {vals[0]} | {vals[1]} | {vals[2]}")
