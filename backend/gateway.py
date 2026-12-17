@@ -11,7 +11,7 @@ import itertools
 import json
 import time
 from collections.abc import AsyncGenerator, AsyncIterator
-from contextlib import aclosing
+from contextlib import aclosing, nullcontext
 
 from backend.admission import AdmissionBudget, AdmittedStream
 from backend.batching import MicroBatcher
@@ -42,16 +42,20 @@ class Gateway:
         metrics: MetricsRegistry | None = None,
         batch_window_ms: float = 10.0,
         max_batch_size: int = 16,
+        batch_concurrency: int = 1,
         circuit_failure_threshold: int = 3,
         circuit_recovery_timeout: float = 10.0,
         admission: AdmissionBudget | None = None,
     ) -> None:
         if not providers:
             raise ValueError("Gateway requires at least one provider")
+        if batch_concurrency < 1:
+            raise ValueError("batch_concurrency must be >= 1")
         self.providers = providers
         self.cache = cache or TTLLRUCache()
         self.metrics = metrics or MetricsRegistry()
         self.admission = admission
+        self._batch_concurrency = batch_concurrency
         self._uncached_keys = itertools.count()
         self._shutdown_task: asyncio.Task | None = None
         self._singleflight: SingleFlight[CompletionResponse] = SingleFlight()
@@ -213,14 +217,25 @@ class Gateway:
 
 
     async def _execute_batch(self, requests: list[CompletionRequest]) -> list[CompletionResponse]:
-        results: list[CompletionResponse] = []
-        for req in requests:
-            # A provider may swallow cancellation and return late. Do not let
-            # that start later members of an already terminated public flush.
-            if self.admission is not None and asyncio.current_task().cancelling():
-                raise InferenceDeadlineExceeded()
-            results.append(await self._complete_one(req))
-        return results
+        if self._batch_concurrency == 1 or len(requests) <= 1:
+            results: list[CompletionResponse] = []
+            for req in requests:
+                # A provider may swallow cancellation and return late. Do not let
+                # that start later members of an already terminated public flush.
+                if self.admission is not None and asyncio.current_task().cancelling():
+                    raise InferenceDeadlineExceeded()
+                results.append(await self._complete_one(req))
+            return results
+
+        semaphore = asyncio.Semaphore(self._batch_concurrency)
+
+        async def run_one(req: CompletionRequest) -> CompletionResponse:
+            async with semaphore:
+                if self.admission is not None and asyncio.current_task().cancelling():
+                    raise InferenceDeadlineExceeded()
+                return await self._complete_one(req)
+
+        return list(await asyncio.gather(*(run_one(req) for req in requests)))
 
     async def _complete_one(self, req: CompletionRequest) -> CompletionResponse:
         messages: list[Message] = req.as_messages()
@@ -304,7 +319,7 @@ class Gateway:
     async def _stream_complete(
         self, req: CompletionRequest, owned_iterators: list[AsyncIterator[str]] | None = None,
     ) -> AsyncGenerator[str, None]:
-        """Stream token chunks across providers with fallback."""
+        """Stream token chunks across providers with fallback before first chunk."""
         messages = req.as_messages()
         last_error: Exception | None = None
 
@@ -313,21 +328,33 @@ class Gateway:
             if cb and not cb.is_available:
                 continue
 
+            yielded = False
+            guard = cb.guard() if cb is not None else nullcontext()
             try:
-                chunks = provider.stream_complete(
-                    messages,
-                    model=req.model,
-                    max_tokens=req.max_tokens,
-                    temperature=req.temperature,
-                )
-                if owned_iterators is not None:
-                    owned_iterators.append(chunks)
-                async with aclosing(chunks):
-                    async for chunk in chunks:
-                        yield chunk
-                return
-            except Exception as exc:  # noqa: BLE001 - try next provider
+                async with guard:
+                    chunks = provider.stream_complete(
+                        messages,
+                        model=req.model,
+                        max_tokens=req.max_tokens,
+                        temperature=req.temperature,
+                    )
+                    if owned_iterators is not None:
+                        owned_iterators.append(chunks)
+                    async with aclosing(chunks):
+                        async for chunk in chunks:
+                            yielded = True
+                            yield chunk
+                    return
+            except CircuitOpenError as exc:
+                self.metrics.record_circuit_trip()
                 last_error = exc
+                continue
+            except Exception as exc:
+                last_error = exc
+                if yielded:
+                    self.metrics.record_error()
+                    raise
+                # Try next provider only before any chunk has been yielded.
                 continue
 
         self.metrics.record_error()

@@ -15,7 +15,8 @@ from __future__ import annotations
 
 import asyncio
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
 from enum import Enum
 from typing import Generic, TypeVar
 
@@ -67,9 +68,8 @@ class CircuitBreaker(Generic[T]):
     def is_available(self) -> bool:
         return self.state != CircuitState.OPEN
 
-    async def call(self, fn: Callable[[], Awaitable[T]]) -> T:
-        """Execute `fn` under the breaker; caller cancellation is not a failure."""
-        is_half_open_probe = False
+    async def _acquire(self) -> bool:
+        """Reserve execution under the breaker; return True if holding HALF_OPEN probe."""
         async with self._lock:
             current = self.state
             if current == CircuitState.OPEN:
@@ -85,18 +85,37 @@ class CircuitBreaker(Generic[T]):
                     self._state = CircuitState.HALF_OPEN
                     self._consecutive_successes = 0
                 self._half_open_probe_in_flight = True
-                is_half_open_probe = True
+                return True
+        return False
 
+    @asynccontextmanager
+    async def guard(self) -> AsyncIterator[None]:
+        """Guard a single operation (completion or full stream lifecycle).
+
+        Acquires admission (and exclusive HALF_OPEN probe ownership when
+        applicable), records success only on normal exit, records failure on
+        ``Exception``, leaves ``BaseException`` (including ``CancelledError``
+        and ``GeneratorExit``) uncounted, and releases HALF_OPEN probe
+        ownership in ``finally`` after the guarded body unwinds.
+        """
+        is_half_open_probe = await self._acquire()
         try:
-            result = await fn()
-            await self._on_success()
-            return result
+            yield
         except Exception as exc:
             await self._on_failure(exc)
             raise
+        except BaseException:
+            raise
+        else:
+            await self._on_success()
         finally:
             if is_half_open_probe:
                 self._release_half_open_probe()
+
+    async def call(self, fn: Callable[[], Awaitable[T]]) -> T:
+        """Execute `fn` under the breaker; caller cancellation is not a failure."""
+        async with self.guard():
+            return await fn()
 
     def _release_half_open_probe(self) -> None:
         # Only the probe owner releases, after fn() has returned or unwound.
