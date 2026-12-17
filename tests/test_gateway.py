@@ -150,3 +150,40 @@ async def test_complete_many_all_callers_cancel_before_failure_without_warning()
     assert admission.active == 0
     assert admission.requests == 0
     assert loop_errors == []
+
+
+def test_gateway_rejects_nonpositive_batch_concurrency():
+    with pytest.raises(ValueError, match="batch_concurrency"):
+        Gateway(providers=[MockProvider()], batch_concurrency=0)
+
+
+async def test_gateway_bounded_batch_concurrency():
+    active = 0
+    peak_active = 0
+
+    class TrackingProvider(Provider):
+        name = "tracking"
+
+        async def complete(self, messages, *, model, max_tokens, temperature):
+            nonlocal active, peak_active
+            active += 1
+            peak_active = max(peak_active, active)
+            await asyncio.sleep(0.02)
+            active -= 1
+            return "ok", 1, 1
+
+        async def health(self) -> bool:
+            return True
+
+    gw = Gateway(
+        providers=[TrackingProvider()],
+        batch_window_ms=20,
+        max_batch_size=16,
+        batch_concurrency=3,
+    )
+    reqs = [CompletionRequest(prompt=f"p{i}", model="mock-small", cache=False) for i in range(6)]
+    responses = await asyncio.gather(*(gw.complete(r) for r in reqs))
+    await gw.aclose()
+
+    assert len(responses) == 6
+    assert 2 <= peak_active <= 3
