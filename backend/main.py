@@ -118,7 +118,7 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
 
 app = FastAPI(
     title="AI Systems Lab — Inference Gateway",
-    version="1.1.0",
+    version="1.2.0",
     description=(
         "An enterprise-grade, routed, cached, batched, and deduplicated inference gateway "
         "with circuit breaking, hybrid RAG, and live Prometheus observability."
@@ -270,10 +270,11 @@ async def rag_search(
     query: str = Query(
         ..., min_length=1, max_length=2000, pattern=r"\S", description="Search query string"
     ),
-    mode: Literal["hybrid", "vector", "bm25"] = "hybrid",
+    mode: Literal["hybrid", "convex", "vector", "bm25"] = "hybrid",
     top_k: int = Query(5, ge=1, le=20),
+    alpha: float = Query(0.7, ge=0.0, le=1.0, description="Dense weight for convex fusion"),
 ) -> list[dict]:
-    results = rag_pipeline.query(query, top_k=top_k, mode=mode)
+    results = rag_pipeline.query(query, top_k=top_k, mode=mode, alpha=alpha)
     return [{"text": r.text, "score": round(r.score, 4), "metadata": r.metadata} for r in results]
 
 
