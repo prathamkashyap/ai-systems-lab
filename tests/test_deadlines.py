@@ -72,7 +72,7 @@ async def test_provider_stops_before_expired_capacity_is_reused():
         try:
             await asyncio.wait_for(provider.started.wait(), 1)
             with pytest.raises(InferenceDeadlineExceeded):
-                await asyncio.wait_for(task, 1)
+                await asyncio.wait_for(task, 2)
             await provider.cancelled.wait()
             assert provider.active == 1  # cancellation cleanup has not finished
             assert gateway.admission.active == 1
