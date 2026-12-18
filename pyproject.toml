@@ -1,6 +1,6 @@
 [project]
 name = "ai-systems-lab"
-version = "1.1.0"
+version = "1.2.0"
 description = "A working lab for AI systems: inference gateway, retrieval pipeline, eval harness, and infrastructure."
 
 requires-python = ">=3.11"
@@ -26,6 +26,7 @@ testpaths = ["tests"]
 [tool.ruff]
 line-length = 100
 target-version = "py311"
+extend-exclude = ["colab"]
 
 [tool.setuptools.packages.find]
 include = ["backend*", "ai*", "data*", "benchmarks*", "examples*"]
