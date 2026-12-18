@@ -134,6 +134,15 @@ The live Render demo deploys from [`render.yaml`](render.yaml) (`plan: free`, Do
 
 Full operational details, env-var ranges, and the release checklist live in [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md).
 
+## Design Decisions & Failure Scenarios
+
+Core architectural choices and failure modes are documented in [`system-design/adr/`](system-design/adr/):
+
+- **Caching & Deduplication:** TTL+LRU cache ([ADR 0002](system-design/adr/0002-caching-strategy.md)) and `SingleFlight` in-flight coalescing to prevent cache stampedes ([ADR 0003](system-design/adr/0003-singleflight-deduplication.md)).
+- **Resilience & Failover:** Per-provider circuit breakers with exclusive `HALF_OPEN` probes and fallback routing ([ADR 0004](system-design/adr/0004-resilience-circuit-breaker.md)).
+- **Retrieval Fusion:** Inverted-index BM25 + dense vector retrieval via RRF or calibrated convex fusion ([ADR 0005](system-design/adr/0005-hybrid-retrieval-rrf.md)).
+- **Public-Demo Boundaries:** Bounded admission ([ADR 0006](system-design/adr/0006-public-demo-admission.md)), monotonic deadlines ([ADR 0007](system-design/adr/0007-public-demo-deadlines.md)), HTTP ingress ([ADR 0008](system-design/adr/0008-public-http-ingress.md)), token-bucket rate limits ([ADR 0009](system-design/adr/0009-public-request-rate-limits.md)), and upload bounds ([ADR 0010](system-design/adr/0010-public-upload-bounds.md)).
+
 ## Repository Structure
 
 ```text
@@ -147,11 +156,12 @@ ai-systems-lab/
 ├── data/                 # Chunking, inverted-index BM25, TF-IDF + OpenAICompatibleEmbedder, RRF & convex fusion
 ├── benchmarks/           # latency_bench (sweeps + JSON export), fault_bench, paper_experiments
 ├── colab/                # T4 GPU experiment notebooks and archived JSON results
-├── paper/                # 12-page IEEE manuscript PDF, Overleaf source zip, reproduction notes
+├── paper/                # 13-page IEEE manuscript PDF, Overleaf source zip, reproduction notes
+├── scripts/              # Archive & reproducibility verification scripts
 ├── infrastructure/       # Dockerfile, docker-compose
 ├── system-design/        # Architecture docs + ADRs 0001–0010
 ├── docs/                 # DEPLOYMENT.md, CURRENT_STATE.md
-├── tests/                # 566 pytest unit and integration tests
+├── tests/                # pytest unit and integration tests
 └── examples/             # Offline quickstart script
 ```
 
@@ -159,8 +169,10 @@ ai-systems-lab/
 
 The empirical systems paper covering `SingleFlight` coalescing, bounded micro-batching, circuit-breaker failover, and multi-domain BEIR hybrid RAG (75,128 documents, 2,677 test queries) is archived in [`paper/`](paper/README.md):
 
-- [`paper/ai_systems_lab_paper.pdf`](paper/ai_systems_lab_paper.pdf) — 12-page IEEE two-column manuscript
-- [`paper/ai_systems_lab_paper_source.zip`](paper/ai_systems_lab_paper_source.zip) — Overleaf-ready LaTeX source, `references.bib` (45 entries), and 8 vector PDF figures
+- [`paper/ai_systems_lab_paper.pdf`](paper/ai_systems_lab_paper.pdf) — 13-page IEEE two-column manuscript
+- [`paper/ai_systems_lab_paper_source.zip`](paper/ai_systems_lab_paper_source.zip) — Overleaf-ready LaTeX source, `references.bib` (55 verified entries), and 8 vector PDF figures
+
+See [`REPRODUCING.md`](REPRODUCING.md) for offline sweeps, Colab T4 GPU notebooks, and `make paper-verify`.
 
 ## License
 

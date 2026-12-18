@@ -90,6 +90,24 @@ class BM25Index:
         ]
 
 
+def _doc_key(result: SearchResult) -> str:
+    """Return a stable document identity key for fusion deduplication.
+
+    Prefers explicit metadata identifiers (``doc_id``, ``id``, or
+    ``(source_id, chunk_id)``) so distinct documents with identical text do not
+    collapse during rank fusion or score normalization. Falls back to raw text
+    when no metadata identifier is present.
+    """
+    meta = result.metadata or {}
+    if "doc_id" in meta and meta["doc_id"] is not None:
+        return f"doc_id:{meta['doc_id']}"
+    if "id" in meta and meta["id"] is not None:
+        return f"id:{meta['id']}"
+    if "source_id" in meta and meta["source_id"] is not None and "chunk_id" in meta:
+        return f"source:{meta['source_id']}#chunk:{meta['chunk_id']}"
+    return f"text:{result.text}"
+
+
 def reciprocal_rank_fusion(
     ranked_lists: list[list[SearchResult]],
     k: int = 60,
@@ -107,16 +125,16 @@ def reciprocal_rank_fusion(
 
     for ranked in ranked_lists:
         for rank, result in enumerate(ranked, start=1):
-            key = result.text
+            key = _doc_key(result)
             doc_registry[key] = result
             fused_scores[key] += 1.0 / (k + rank)
 
     sorted_docs = sorted(fused_scores.items(), key=lambda item: (-item[1], item[0]))
     results: list[SearchResult] = []
-    for text, score in sorted_docs[:top_k]:
-        orig = doc_registry[text]
+    for key, score in sorted_docs[:top_k]:
+        orig = doc_registry[key]
         fused_meta = {**orig.metadata, "rrf_score": score}
-        results.append(SearchResult(text=text, score=score, metadata=fused_meta))
+        results.append(SearchResult(text=orig.text, score=score, metadata=fused_meta))
 
     return results
 
@@ -127,8 +145,8 @@ def _minmax_normalize(results: list[SearchResult]) -> dict[str, float]:
     scores = [r.score for r in results]
     lo, hi = min(scores), max(scores)
     if hi - lo < 1e-12:
-        return {r.text: 1.0 for r in results}
-    return {r.text: (r.score - lo) / (hi - lo) for r in results}
+        return {_doc_key(r): 1.0 for r in results}
+    return {_doc_key(r): (r.score - lo) / (hi - lo) for r in results}
 
 
 def convex_combination_fusion(
@@ -148,22 +166,22 @@ def convex_combination_fusion(
 
     doc_registry: dict[str, SearchResult] = {}
     for result in bm25_results:
-        doc_registry[result.text] = result
+        doc_registry[_doc_key(result)] = result
     for result in dense_results:
-        doc_registry[result.text] = result
+        doc_registry[_doc_key(result)] = result
 
     dense_norm = _minmax_normalize(dense_results)
     bm25_norm = _minmax_normalize(bm25_results)
 
     fused_scores: list[tuple[str, float]] = [
-        (text, alpha * dense_norm.get(text, 0.0) + (1.0 - alpha) * bm25_norm.get(text, 0.0))
-        for text in doc_registry
+        (key, alpha * dense_norm.get(key, 0.0) + (1.0 - alpha) * bm25_norm.get(key, 0.0))
+        for key in doc_registry
     ]
     fused_scores.sort(key=lambda item: (-item[1], item[0]))
 
     results: list[SearchResult] = []
-    for text, score in fused_scores[:top_k]:
-        orig = doc_registry[text]
+    for key, score in fused_scores[:top_k]:
+        orig = doc_registry[key]
         fused_meta = {**orig.metadata, "convex_score": score, "convex_alpha": alpha}
-        results.append(SearchResult(text=text, score=score, metadata=fused_meta))
+        results.append(SearchResult(text=orig.text, score=score, metadata=fused_meta))
     return results
