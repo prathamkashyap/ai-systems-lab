@@ -66,7 +66,7 @@ async def test_provider_stops_before_expired_capacity_is_reused():
 
         provider = StalledProvider()
         provider.cleanup.clear()
-        gateway = gateway_for(provider, work_timeout_s=0.05, cancel_grace_s=1)
+        gateway = gateway_for(provider, work_timeout_s=0.2, cancel_grace_s=1)
         gateway.admission.max_pending = 0
         task = asyncio.create_task(gateway.complete(request()))
         try:
