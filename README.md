@@ -16,8 +16,8 @@ Everything runs completely offline by default using the deterministic `MockProvi
 
 - **Inference Gateway (`backend/`):** TTL+LRU cache, **SingleFlight** in-flight deduplication (eliminates cache stampedes under concurrency), bounded concurrent micro-batching, per-provider circuit breakers with exclusive `HALF_OPEN` probes, provider failover, and SSE streaming (`/v1/completions/stream`).
 - **Multi-Provider Support (`backend/providers/`):** Uniform interface for **Anthropic Messages**, **OpenAI / OpenAI-compatible** APIs (Ollama, vLLM, DeepSeek, Groq), and deterministic **MockProvider**.
-- **Hybrid RAG Pipeline (`data/`):** Chunking → dense hashed TF-IDF vectors (or optional `OpenAICompatibleEmbedder`) + sparse **BM25 lexical index** → **Reciprocal Rank Fusion (RRF)**.
-- **Evaluation & Benchmarks (`ai/eval/`, `benchmarks/`):** Offline RAG eval comparison (`vector`, `bm25`, `hybrid`), JSONL Gateway eval CLI (`python -m ai.eval.harness`), latency sweep benchmark with JSON export, and fault-injection benchmark.
+- **Hybrid RAG Pipeline (`data/`):** Chunking → dense hashed TF-IDF vectors (or optional `OpenAICompatibleEmbedder`) + **inverted-index BM25** → **Reciprocal Rank Fusion (RRF)** or **calibrated convex fusion** (`mode="convex"`, default `alpha=0.7`).
+- **Evaluation & Benchmarks (`ai/eval/`, `benchmarks/`, `colab/`):** Offline RAG eval comparison (`vector`, `bm25`, `hybrid`, `convex`), JSONL Gateway eval CLI (`python -m ai.eval.harness`), latency sweep benchmark with JSON export, fault-injection benchmark, and Colab T4 GPU notebooks.
 - **Interactive Playground (`backend/static/`):** Zero-dependency web UI for completions, SSE streaming, RAG search, a 50-request live stampede stress test, and side-by-side JSON/Prometheus metrics.
 
 ## Architecture
@@ -60,7 +60,7 @@ pip install -e ".[dev]"
 # 1. Run gateway + hybrid RAG end to end (offline, zero API keys)
 python -m examples.quickstart
 
-# 2. Run the test suite (556 tests) and linter
+# 2. Run the test suite (566 tests) and linter
 ruff check . && pytest -q
 
 # 3. Run offline RAG evaluation and the Gateway JSONL eval harness
@@ -118,7 +118,7 @@ See [`benchmarks/results/README.md`](benchmarks/results/README.md) and [`docs/CU
 | `/v1/completions` | `POST` | Single completion (cached, deduplicated, batched) |
 | `/v1/completions/stream` | `POST` | SSE token streaming |
 | `/v1/completions/batch` | `POST` | Explicit batch of up to 16 completions |
-| `/v1/rag/search` | `GET` | `hybrid` (RRF), `vector`, or `bm25` retrieval |
+| `/v1/rag/search` | `GET` | `hybrid` (RRF), `convex` (`alpha=0.7`), `vector`, or `bm25` retrieval |
 | `/health` | `GET` | Provider health, circuit breaker states, uptime |
 | `/metrics` | `GET` | JSON latency percentiles, hit/dedup rates |
 | `/metrics/prometheus` | `GET` | Prometheus text exposition format |
@@ -144,14 +144,23 @@ ai-systems-lab/
 ├── ai/
 │   ├── eval/             # RAG eval suite + JSONL Gateway eval harness CLI
 │   └── prompts/          # Versioned system prompt templates
-├── data/                 # Chunking, BM25, TF-IDF + OpenAICompatibleEmbedder, VectorStore, RRF
-├── benchmarks/           # latency_bench (sweeps + JSON export) and fault_bench
+├── data/                 # Chunking, inverted-index BM25, TF-IDF + OpenAICompatibleEmbedder, RRF & convex fusion
+├── benchmarks/           # latency_bench (sweeps + JSON export), fault_bench, paper_experiments
+├── colab/                # T4 GPU experiment notebooks and archived JSON results
+├── paper/                # 12-page IEEE manuscript PDF, Overleaf source zip, reproduction notes
 ├── infrastructure/       # Dockerfile, docker-compose
 ├── system-design/        # Architecture docs + ADRs 0001–0010
 ├── docs/                 # DEPLOYMENT.md, CURRENT_STATE.md
-├── tests/                # 556 pytest unit and integration tests
+├── tests/                # 566 pytest unit and integration tests
 └── examples/             # Offline quickstart script
 ```
+
+## Research Paper
+
+The empirical systems paper covering `SingleFlight` coalescing, bounded micro-batching, circuit-breaker failover, and multi-domain BEIR hybrid RAG (75,128 documents, 2,677 test queries) is archived in [`paper/`](paper/README.md):
+
+- [`paper/ai_systems_lab_paper.pdf`](paper/ai_systems_lab_paper.pdf) — 12-page IEEE two-column manuscript
+- [`paper/ai_systems_lab_paper_source.zip`](paper/ai_systems_lab_paper_source.zip) — Overleaf-ready LaTeX source, `references.bib` (45 entries), and 8 vector PDF figures
 
 ## License
 

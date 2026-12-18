@@ -158,6 +158,8 @@ async def test_mixed_batch_rejection_has_no_partial_effects_or_poisoned_futures(
         pytest.param({"query": "cache", "top_k": 21}, id="large-top-k"),
         pytest.param({"query": "cache", "top_k": "1.5"}, id="fractional-top-k"),
         pytest.param({"query": "cache", "mode": "dense"}, id="unsupported-mode"),
+        pytest.param({"query": "cache", "mode": "convex", "alpha": -0.1}, id="negative-alpha"),
+        pytest.param({"query": "cache", "mode": "convex", "alpha": 1.1}, id="large-alpha"),
     ],
 )
 async def test_invalid_retrieval_rejected_before_search(api, params):
@@ -219,7 +221,7 @@ async def test_maximum_explicit_batch_is_accepted(api):
     assert module.gateway.metrics.snapshot()["total_requests"] == 16
 
 
-@pytest.mark.parametrize("mode", ["hybrid", "vector", "bm25"])
+@pytest.mark.parametrize("mode", ["hybrid", "convex", "vector", "bm25"])
 @pytest.mark.parametrize("top_k", [1, 20])
 async def test_valid_retrieval_limits_and_modes(api, mode, top_k):
     _, client, calls = api
