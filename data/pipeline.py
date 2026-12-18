@@ -14,7 +14,7 @@ from typing import Literal
 
 from data.chunking import Chunk, chunk_by_sentences
 from data.embeddings import HashedTfidfEmbedder
-from data.hybrid import BM25Index, reciprocal_rank_fusion
+from data.hybrid import BM25Index, convex_combination_fusion, reciprocal_rank_fusion
 from data.vector_store import SearchResult, VectorStore
 
 
@@ -88,7 +88,8 @@ class RetrievalPipeline:
         self,
         text: str,
         top_k: int = 5,
-        mode: Literal["vector", "bm25", "hybrid"] = "vector",
+        mode: Literal["vector", "bm25", "hybrid", "convex"] = "vector",
+        alpha: float = 0.7,
     ) -> list[SearchResult]:
         if not self._chunks or top_k <= 0:
             return []
@@ -103,6 +104,11 @@ class RetrievalPipeline:
             vector_results = self.store.search(query_vector, top_k=top_k * 2)
             bm25_results = self.bm25.search(text, top_k=top_k * 2)
             return reciprocal_rank_fusion([vector_results, bm25_results], top_k=top_k)
+        if mode == "convex":
+            query_vector = self.embedder.embed([text])[0]
+            vector_results = self.store.search(query_vector, top_k=top_k * 2)
+            bm25_results = self.bm25.search(text, top_k=top_k * 2)
+            return convex_combination_fusion(vector_results, bm25_results, alpha=alpha, top_k=top_k)
 
         raise ValueError(f"Unknown query mode: {mode!r}")
 
