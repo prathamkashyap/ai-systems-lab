@@ -7,7 +7,7 @@ This directory archives the final compiled IEEE two-column manuscript and Overle
 
 ## Files
 
-- `ai_systems_lab_paper.pdf` — Final 12-page IEEE two-column manuscript (15 tables, 9 vector figures, 2 algorithms, 14 equations, 45 verified BibTeX references).
+- `ai_systems_lab_paper.pdf` — Final 13-page IEEE two-column manuscript (15 tables, 9 vector figures, 2 algorithms, 15 equations including the piecewise `SingleFlight` model in Eq. (11), 55 verified BibTeX references).
 - `ai_systems_lab_paper_source.zip` — Complete Overleaf/LaTeX source bundle (`ai_systems_lab_paper.tex`, `references.bib`, and all 8 vector PDF figures).
 
 ## Evaluation Phases Conducted
@@ -15,7 +15,7 @@ This directory archives the final compiled IEEE two-column manuscript and Overle
 1. **Controlled Offline Sweeps (`benchmarks/paper_experiments.py`)**
    - Environment: Python 3.14.6, Apple M1 (`arm64`), `MockProvider(base_latency_ms=15.0, jitter_ms=5.0)`, 3 runs per point (`n=200`).
    - Results: `benchmarks/results/paper_experiments.json`.
-   - Key findings: micro-batch concurrency `c: 1 -> 8` at `W=50ms` scales `168.57 -> 1,264.60 req/s` (`7.50x`); `SingleFlight` call reduction matches `1 + (N - N_d)` (`98.5%` cut at `r=0.99`); circuit-breaker fast-fail improves `28.584 -> 7.280 ms` (`3.93x`); exclusive `HALF_OPEN` probe admits `1/16` arrivals; cancellation isolation preserves `10/10` surviving callers with `1` execution.
+   - Key findings: micro-batch concurrency `c: 1 -> 8` at `W=50ms` scales `168.57 -> 1,264.60 req/s` (`7.50x`); `SingleFlight` call reduction follows the piecewise model `C_SF(N, r) = N` for `N_d = 0` and `1 + (N - N_d)` for `N_d >= 1` (`98.5%` cut at `r=0.99`, `eta(200, 0) = 0`); circuit-breaker fast-fail improves `28.584 -> 7.280 ms` (`3.93x`); exclusive `HALF_OPEN` probe admits `1/16` arrivals; cancellation isolation preserves `10/10` surviving callers with `1` execution.
 
 2. **Phase 1 — Live Tesla T4 GPU Benchmarks (`colab/ai_systems_lab_experiments.ipynb`)**
    - Environment: NVIDIA Tesla T4 (`15,360 MiB`), Python 3.13.18, PyTorch 2.14.1.
@@ -27,13 +27,25 @@ This directory archives the final compiled IEEE two-column manuscript and Overle
        - **B3 (Circuit-breaker failover):** Trips `OPEN` at request 2 (`theta_f=3`), saving `49.95 ms/req` of a `50 ms` injected outage.
 
 3. **Phase 2 — Multi-Domain BEIR, Calibrated Convex Fusion & Reranking (`colab/ai_systems_lab_phase2_rag.ipynb`)**
-   - Datasets: SciFact (5,183 docs, 300q), NFCorpus (3,633 docs, 323q), FiQA (57,638 docs, 648q), ArguAna (8,674 docs, 1,406q) — 75,128 docs and 2,677 test queries total.
+   - Datasets: SciFact (5,183 docs, 300q), NFCorpus (3,633 docs, 323q), FiQA (57,638 docs, 648q), ArguAna (8,674 docs, 1,406q; strict self-document exclusion stripping `doc_id == qid` from a `51`-candidate pool down to `P=50`, alongside `arguana_unexcluded` control) — 75,128 docs and 2,677 test queries total.
    - Outputs archived in `colab/ai_systems_lab_phase2_results.zip` (`phase2_multibeir_rag_results.json`, `phase2_preview.png`).
-   - Key findings (with Holm-Bonferroni correction across `m=24` tests, `alpha_FWER=0.05`):
+   - Key findings (with Holm-Bonferroni correction across `m=24` primary comparisons, `alpha_FWER=0.05`, yielding **15/24** significant results; reranking tests in the primary table cover `Rerank (RRF top-25)` vs `BGE-small`, while `Rerank (Convex top-25)` is reported separately):
      - Three-way unweighted RRF degrades significantly on 4/4 domains (`p_adj <= 4.65e-5`).
-     - Two-way unweighted RRF also trails `BGE-small` on FiQA (`-0.0531`, `p_adj = 9.95e-8`) and ArguAna (`-0.0172`, `p_adj = 2.47e-3`).
-     - Fixed min-max calibrated convex fusion (`alpha = 0.70`) outperforms `BGE-small` on 4/4 domains (NFCorpus `+0.0155`, `p_adj = 8.16e-3`) and beats two-way RRF by `+0.0612` on FiQA (`p_adj = 4.33e-16`).
-     - Cross-encoder reranking (`BAAI/bge-reranker-base`, FP16, top-25) reaches `0.7306` on SciFact (`+133.8 ms` amortized) but collapses on counter-argument retrieval in ArguAna (`-0.1666`, `p_adj = 3.02e-83`).
+     - Two-way unweighted RRF trails `BGE-small` on FiQA (`-0.0531`, `p_adj = 9.32e-8`) and strict ArguAna (`0.5691` vs `0.5973`, `-0.0282`, `p_adj = 2.84e-3`).
+     - Fixed *a priori* min-max calibrated convex fusion (`alpha = 0.70`) beats `BGE-small` in point estimates on 4/4 domains, with Holm-significant gain on NFCorpus (`0.3605` vs `0.3450`, `p_adj = 8.16e-3`); on FiQA it beats two-way RRF (`0.4111` vs `0.3499`, `p_adj = 4.33e-16`), and on strict ArguAna it reaches `0.6050` (matching *The Fusion Tax* within `+0.0023` for both `BGE-small` and convex fusion).
+     - Cross-encoder reranking (`BAAI/bge-reranker-base`, FP16, top-25) reaches `0.7306` on SciFact from RRF top-25 (`0.7327` from Convex top-25, `p=0.154`) and `0.3659` vs `0.3612` on FiQA (`p=0.144`), but collapses on counter-argument retrieval in strict ArguAna (`0.3402` from RRF top-25, `-0.2571`, `p_adj = 5.95e-88`; `0.3296` from Convex top-25).
+
+## Verifying the Archive
+
+Run the zero-dependency archive verifier from the repository root:
+
+```bash
+make paper-verify
+# or directly:
+python scripts/verify_paper_archive.py
+```
+
+See [`REPRODUCING.md`](../REPRODUCING.md) for step-by-step reproduction instructions across offline sweeps, Colab T4 notebooks, and live Ollama inference.
 
 ## Building the LaTeX Source Locally or on Overleaf
 

@@ -119,3 +119,44 @@ def test_retrieval_pipeline_hybrid_and_convex_modes():
     assert len(results_cvx) == 1
     assert results_cvx[0].metadata["source_id"] == "redis"
     assert "convex_score" in results_cvx[0].metadata
+
+
+def test_fusion_preserves_distinct_ids_with_identical_text():
+    duplicate_text = "Shared boilerplate text appearing in two distinct records."
+    list_a = [
+        SearchResult(text=duplicate_text, score=0.9, metadata={"doc_id": "doc-a"}),
+        SearchResult(text=duplicate_text, score=0.7, metadata={"doc_id": "doc-b"}),
+    ]
+    list_b = [
+        SearchResult(text=duplicate_text, score=10.0, metadata={"doc_id": "doc-a"}),
+    ]
+
+    rrf = reciprocal_rank_fusion([list_a, list_b], k=60, top_k=5)
+    assert [r.metadata["doc_id"] for r in rrf] == ["doc-a", "doc-b"]
+
+    cvx = convex_combination_fusion(list_a, list_b, alpha=0.7, top_k=5)
+    assert [r.metadata["doc_id"] for r in cvx] == ["doc-a", "doc-b"]
+    assert cvx[0].score == pytest.approx(1.0)
+    assert cvx[1].score == pytest.approx(0.0)
+
+
+def test_fusion_distinguishes_source_chunk_pairs_and_falls_back_to_text():
+    shared = "Repeated paragraph across chunks."
+    list_a = [
+        SearchResult(text=shared, score=0.9, metadata={"source_id": "s1", "chunk_id": 0}),
+        SearchResult(text=shared, score=0.8, metadata={"source_id": "s1", "chunk_id": 1}),
+    ]
+    rrf = reciprocal_rank_fusion([list_a], k=60, top_k=5)
+    assert len(rrf) == 2
+    assert {(r.metadata["source_id"], r.metadata["chunk_id"]) for r in rrf} == {
+        ("s1", 0),
+        ("s1", 1),
+    }
+
+    # Without any ID metadata, identical text still deduplicates as before.
+    no_meta = [
+        SearchResult(text=shared, score=0.9, metadata={}),
+        SearchResult(text=shared, score=0.8, metadata={}),
+    ]
+    assert len(reciprocal_rank_fusion([no_meta], k=60, top_k=5)) == 1
+    assert len(convex_combination_fusion(no_meta, [], alpha=0.7, top_k=5)) == 1

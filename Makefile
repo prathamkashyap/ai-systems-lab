@@ -1,4 +1,4 @@
-.PHONY: install test lint fmt check run demo bench eval quickstart docker-build docker-up clean
+.PHONY: install test lint fmt check verify paper-verify run demo bench eval quickstart docker-build docker-up clean
 
 install:
 	pip install -e ".[dev]"
@@ -13,6 +13,15 @@ fmt:
 	ruff check . --fix
 
 check: lint test
+
+verify:
+	ruff check .
+	pytest -q
+	python -m examples.quickstart
+	python -m ai.eval
+
+paper-verify:
+	python scripts/verify_paper_archive.py
 
 run:
 	uvicorn backend.main:app --reload
