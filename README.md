@@ -60,7 +60,7 @@ pip install -e ".[dev]"
 # 1. Run gateway + hybrid RAG end to end (offline, zero API keys)
 python -m examples.quickstart
 
-# 2. Run the test suite (566 tests) and linter
+# 2. Run the test suite (568 tests) and linter
 ruff check . && pytest -q
 
 # 3. Run offline RAG evaluation and the Gateway JSONL eval harness
