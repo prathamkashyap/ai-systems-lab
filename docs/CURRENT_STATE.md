@@ -1,9 +1,11 @@
 # Current State Baseline
 
-Measurement performed **2026-12-18** on branch `feat/paper-experiments`
-(`v1.2.0`: adds inverted-index `BM25Index`, calibrated min–max convex fusion
-`mode="convex"` with `alpha=0.7` on `RetrievalPipeline` and `/v1/rag/search`,
-`paper/` archive, and `colab/` T4 GPU experiment notebooks and results).
+Measurement updated **2026-12-19** for `v1.2.0` (`main`): inverted-index
+`BM25Index`, calibrated min–max convex fusion (`mode="convex"`, default
+`alpha=0.7`) on `RetrievalPipeline` and `/v1/rag/search`, metadata doc-ID
+fusion keying (`_doc_key()`), `paper/` 13-page / 55-ref archive, `colab/` T4
+GPU experiment notebooks and results, `REPRODUCING.md`, and
+`scripts/verify_paper_archive.py`.
 
 ## Environment
 
@@ -12,18 +14,16 @@ Measurement performed **2026-12-18** on branch `feat/paper-experiments`
 | Python | `3.14.6` (`.venv/bin/python`) |
 | OS / Arch | `Darwin 27.2.0` (`arm64`) |
 | Lint | `.venv/bin/ruff check .` → `All checks passed!` |
-| Tests | `.venv/bin/pytest -q` → `566 passed in 7.12s` |
-| CI workflow | `.github/workflows/ci.yml` YAML valid; includes `quickstart` and `ai.eval` smoke checks |
-
-CI matrix (`.github/workflows/ci.yml`) targets Python `3.11` and `3.12`; local
-checks on Python `3.14.6` do not replace those CI environments.
+| Tests | `.venv/bin/pytest -q` → `569 passed` (0 failed, 0 skipped) |
+| CI workflow | `.github/workflows/ci.yml` passing on Python `3.11`, `3.12`, and Docker |
 
 ## Verified Commands
 
 | Command | Status | Observed result |
 |---|---|---|
 | `.venv/bin/ruff check .` | passed | `All checks passed!` |
-| `.venv/bin/pytest -q` | passed | `566 passed in 7.12s` (0 failed, 0 skipped) |
+| `.venv/bin/pytest -q` | passed | `569 passed` (0 failed, 0 skipped) |
+| `.venv/bin/python scripts/verify_paper_archive.py` | passed | 7 files, 8 vector figures, 55/55 citations, 5 Phase 2 dataset entries |
 | `.venv/bin/python -m examples.quickstart` | passed | Mock completion (`10.3ms`), sequential cache hit (`0.03ms`), `4/5` concurrent deduplicated (provider called once), 2 chunks indexed, hybrid RAG score `0.0328`. |
 | `.venv/bin/python -m ai.eval` | passed | 14-doc / 12-query categorized fixture (`top_k=2`): `vector` MRR `0.9583` / recall `0.9583` / kw `0.8889`, `bm25` MRR `1.0000` / recall `1.0000` / kw `0.9722`, `hybrid` MRR `1.0000` / recall `0.9583` / kw `0.9722`. |
 | `.venv/bin/python -m ai.eval.harness` | passed | Offline Gateway + `MockProvider` CLI on `qa_basic.jsonl` (`n=5`, `metric=keyword`, `mean_score=0.2000`, `python-typed` `1.0000`). |
@@ -42,8 +42,7 @@ checks on Python `3.14.6` do not replace those CI environments.
 | Unique prompts (wide 50ms, `concurrency=8`) | 200 | 4 | 156.02 ± 2.42 | 1282.13 ± 19.88 | 151.92 ± 1.50 | 152.35 ± 1.54 | 148.68 ± 1.51 |
 | Sequential repeated (cache enabled) | 1 | 1 | 40.07 ± 6.68 | 5078.87 ± 786.91 | 0.04 ± 0.02 | 0.07 ± 0.02 | 0.20 ± 0.03 |
 
-## Not Verified in This Environment
+## Not Verified Locally
 
 - Live external API requests (Anthropic, OpenAI-compatible, Ollama, vLLM).
-- Docker image build / Compose startup (Docker daemon not verified here).
-- Python `3.11` / `3.12` CI runs for the current uncommitted changes.
+- Local Docker Compose startup (CI validates the Docker image build).

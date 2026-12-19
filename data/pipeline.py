@@ -1,9 +1,10 @@
 """Ties chunking, embedding, BM25 indexing, and vector search into one
-unified retrieval pipeline supporting dense, lexical, and hybrid (RRF) search.
+unified retrieval pipeline supporting dense, lexical, hybrid (RRF), and
+calibrated convex fusion search.
 
     pipeline = RetrievalPipeline()
     pipeline.ingest(documents)                      # chunk -> embed -> index (vector + bm25)
-    results = pipeline.query("...", mode="hybrid") # hybrid retrieval via Reciprocal Rank Fusion
+    results = pipeline.query("...", mode="convex")  # min-max convex fusion (default alpha=0.7)
 """
 
 from __future__ import annotations

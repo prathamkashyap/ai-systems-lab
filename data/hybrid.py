@@ -93,18 +93,22 @@ class BM25Index:
 def _doc_key(result: SearchResult) -> str:
     """Return a stable document identity key for fusion deduplication.
 
-    Prefers explicit metadata identifiers (``doc_id``, ``id``, or
-    ``(source_id, chunk_id)``) so distinct documents with identical text do not
-    collapse during rank fusion or score normalization. Falls back to raw text
-    when no metadata identifier is present.
+    Prefers explicit metadata identifiers (``doc_id``, ``id``,
+    ``(source_id, chunk_id)``, or ``(source_id, start_word)``) so distinct
+    documents or chunks with identical text do not collapse during rank fusion
+    or score normalization. Falls back to raw text when no metadata identifier
+    is present.
     """
     meta = result.metadata or {}
     if "doc_id" in meta and meta["doc_id"] is not None:
         return f"doc_id:{meta['doc_id']}"
     if "id" in meta and meta["id"] is not None:
         return f"id:{meta['id']}"
-    if "source_id" in meta and meta["source_id"] is not None and "chunk_id" in meta:
-        return f"source:{meta['source_id']}#chunk:{meta['chunk_id']}"
+    if "source_id" in meta and meta["source_id"] is not None:
+        if "chunk_id" in meta and meta["chunk_id"] is not None:
+            return f"source:{meta['source_id']}#chunk:{meta['chunk_id']}"
+        if "start_word" in meta and meta["start_word"] is not None:
+            return f"source:{meta['source_id']}#word:{meta['start_word']}"
     return f"text:{result.text}"
 
 

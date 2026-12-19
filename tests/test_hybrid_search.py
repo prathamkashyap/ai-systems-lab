@@ -160,3 +160,13 @@ def test_fusion_distinguishes_source_chunk_pairs_and_falls_back_to_text():
     ]
     assert len(reciprocal_rank_fusion([no_meta], k=60, top_k=5)) == 1
     assert len(convex_combination_fusion(no_meta, [], alpha=0.7, top_k=5)) == 1
+
+
+def test_fusion_distinguishes_source_start_word_pairs():
+    shared = "Repeated paragraph across pipeline chunks."
+    chunks = [
+        SearchResult(text=shared, score=0.9, metadata={"source_id": "s1", "start_word": 0}),
+        SearchResult(text=shared, score=0.8, metadata={"source_id": "s1", "start_word": 120}),
+    ]
+    assert len(reciprocal_rank_fusion([chunks], k=60, top_k=5)) == 2
+    assert len(convex_combination_fusion(chunks, [], alpha=0.7, top_k=5)) == 2
