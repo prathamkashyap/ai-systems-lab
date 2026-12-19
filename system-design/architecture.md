@@ -20,11 +20,11 @@ flowchart LR
     subgraph Hybrid Retrieval Pipeline
         Docs[Documents] --> Chunk[chunking.py]
         Chunk --> Embed[embeddings.py<br/>hashed TF-IDF]
-        Chunk --> BM25[hybrid.py<br/>BM25 sparse index]
+        Chunk --> BM25[hybrid.py<br/>inverted-index BM25]
         Embed --> Store[(VectorStore<br/>dense cosine index)]
         Query[Query text] --> Embed
         Query --> BM25
-        Store --> RRF[hybrid.py<br/>Reciprocal Rank Fusion]
+        Store --> RRF[hybrid.py<br/>RRF / convex fusion]
         BM25 --> RRF
         RRF --> Results[Top-k fused chunks]
     end
@@ -83,11 +83,12 @@ sequenceDiagram
    shielded waits so cancelling one caller does not abort shared work. See
    [ADR 0002](adr/0002-caching-strategy.md) and [ADR 0003](adr/0003-singleflight-deduplication.md).
 
-3. **Transactional hybrid retrieval with Reciprocal Rank Fusion.**
-   `RetrievalPipeline` (`data/pipeline.py`) combines hashed TF-IDF dense vectors with BM25 sparse
-   term-frequency indexing via Reciprocal Rank Fusion (`data/hybrid.py`). Incremental ingestion
-   builds candidate indexes off to the side and swaps them atomically on success. See
-   [ADR 0005](adr/0005-hybrid-retrieval-rrf.md).
+3. **Transactional hybrid retrieval with RRF and convex fusion.**
+   `RetrievalPipeline` (`data/pipeline.py`) combines hashed TF-IDF dense vectors with inverted-index
+   BM25 via Reciprocal Rank Fusion (`mode="hybrid"`) or min–max calibrated convex fusion
+   (`mode="convex"`, default `alpha=0.7`) in `data/hybrid.py`, keyed by stable metadata document IDs.
+   Incremental ingestion builds candidate indexes off to the side and swaps them atomically on
+   success. See [ADR 0005](adr/0005-hybrid-retrieval-rrf.md).
 
 4. **Bounded public-demo hardening.**
    Public mode isolates `MockProvider`-only inference behind deterministic per-process limits:
